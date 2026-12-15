@@ -60,7 +60,7 @@ All of it is in `public/js/cars.js`.
 
 - Lift off or brake while turning hard to drift.
 - In the air, GAS lifts the nose and BRAKE drops it. Land badly and the car rolls over.
-- Grass is slow and dirt is slippery.
+- Grass is slow and dirt is slippery. Drifting, wheelspin and hard braking leave tyre marks.
 - Go the wrong way and a 5-second countdown starts. Turn round in time, or the car is put back facing the right way.
 
 ## Power-ups

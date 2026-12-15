@@ -15,6 +15,7 @@ import { ItemFx, iconSvg } from './itemfx.js';
 import { createWorld } from './world.js';
 import { loadAssets } from './assets.js';
 import { createCar, updateCar, warmCar } from './car.js';
+import { Skids } from './skids.js';
 import { Input } from './input.js';
 import { Net } from './net.js';
 import { GameAudio } from './audio.js';
@@ -58,7 +59,7 @@ const world = createWorld(renderer, assets, isMobile);
 let track = world.load(pick('map', clampMap)), crates = cratePositions(track);   // both change with the map, see useMap()
 const scene = world.scene;
 const camera = new THREE.PerspectiveCamera(60, 1, 0.5, 7000);
-const fx = new Particles(scene, 260);
+const fx = new Particles(scene, 260), skids = new Skids(scene);
 const audio = new GameAudio(isMobile); audio.setMap(track.map);
 const itemFx = new ItemFx(scene, fx); itemFx.setTrack(track, crates);
 const input = new Input($('touch'));
@@ -217,7 +218,7 @@ function buildMap() {
   clearTimeout(mapTimer);
   if (G.map === world.map) return;
   track = world.load(G.map); crates = cratePositions(track);
-  itemFx.setTrack(track, crates); buildMinimap(); audio.setMap(track.map);
+  itemFx.setTrack(track, crates); skids.clear(); buildMinimap(); audio.setMap(track.map);
   me.sim = new CarSim(track, carAt(G.car).spec); onPole();
   if (G.state === 'lobby') placeLobbyCars();
   const mine = G.map, done = () => { if (mine === G.map) { G.building = false; last = performance.now(); show($('building'), false); } };
@@ -301,7 +302,7 @@ function useItem() {
   setItem(null);               // the server confirms with a 'use' message
 }
 function resetItems() {
-  itemFx.reset(); setItem(null); $('feed').textContent = '';
+  itemFx.reset(); skids.clear(); setItem(null); $('feed').textContent = '';
   me.shieldUntil = me.immuneUntil = me.askedAt = me.shake = 0; me.hitAsk.clear();
   for (const r of remotes.values()) r.shieldUntil = 0;
 }
@@ -901,6 +902,16 @@ function frameBody(now) {
     }
   }
 
+  // tyre marks. How far a remote car slides is worked out from the way it moves against the way it points
+  const groundOf = p => track.map.ground[p.offroad ? 'off' : p.dirt ? 'loose' : 'road'];
+  if (simulate) skids.track(me.car, pose, sim.vl, groundOf(pose), time);
+  for (const r of remotes.values()) if (r.racing && r.buf.length && dt > 0) {
+    const c = r.cur, vx = (c.x - (r.lx ?? c.x)) / dt, vz = (c.z - (r.lz ?? c.z)) / dt, side = vx * Math.cos(c.h) - vz * Math.sin(c.h);
+    r.lx = c.x; r.lz = c.z; r.slip = Math.hypot(vx, vz) > 120 ? 0 : (r.slip || 0) + (side - (r.slip || 0)) * (1 - Math.exp(-12 * dt));
+    skids.track(r.car, c, r.slip, groundOf(c), time);
+  }
+  skids.update(time);
+
   // dust, tyre smoke and sparks
   if (fx.enabled) {
     const dust = DUST[track.map.ground.loose], turf = DUST[track.map.ground.off];
@@ -917,7 +928,7 @@ function frameBody(now) {
       if (f & 8 && Math.random() < dt * 26) fx.emit(p.x + (Math.random() - 0.5) * 3, 0.4, p.z + (Math.random() - 0.5) * 3, 0, 2, 0, 0.35, 0.4, 0.65, 0.45, 1, 0.8);
     };
     if (simulate) puff(pose, sim.vl, sim.offroad, sim.dirt);
-    for (const r of remotes.values()) if (r.racing && r.buf.length) puff(r.cur, 0, r.cur.offroad, r.cur.dirt);
+    for (const r of remotes.values()) if (r.racing && r.buf.length) puff(r.cur, r.slip || 0, r.cur.offroad, r.cur.dirt);
   }
   // crates, puddles and darts move even while you are only watching
   itemAcc = Math.min(0.25, itemAcc + simDt);
@@ -984,4 +995,4 @@ if (params.get('autostart') === '1') {
     else if (G.state !== 'menu' && G.state !== 'lobby') clearInterval(iv);
   }, 300);
 }
-window.__game = { get composer() { return composer; }, scene, THREE, itemFx, useItem, get crates() { return crates; }, G, me, remotes, get track() { return track; }, setCar, useMap, audio, renderer, world, camera, net, stats, input, setTier: t => { qSetting = t; tier = t; applyTier(); }, get tier() { return tier; } };
+window.__game = { skids, get composer() { return composer; }, scene, THREE, itemFx, useItem, get crates() { return crates; }, G, me, remotes, get track() { return track; }, setCar, useMap, audio, renderer, world, camera, net, stats, input, setTier: t => { qSetting = t; tier = t; applyTier(); }, get tier() { return tier; } };

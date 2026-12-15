@@ -3,10 +3,11 @@
 import { gridSlot, autopilot, nearest } from './public/js/trackcore.js';
 import { CARS, carAt } from './public/js/cars.js';
 import { CarSim } from './public/js/physics.js';
-import { RULES, crateAt, touches } from './public/js/items.js';
+import { RULES, ahead as gapTo, crateAt, touches } from './public/js/items.js';
 
 const NAMES = ['Sprocket', 'Biscuit', 'Wobble', 'Nettle', 'Pickle', 'Gizmo', 'Tumble'];
 const STEP = 1 / 60;
+const DODGE = { grease: 4.5, fake: 4.5, balloon: 4.8, marbles: 6.6 };      // how far to one side to pass each trap
 
 // cars: how many of each car are already in the room, so the computer drivers bring a mix
 export function makeBot(id, taken, colors, cars) {
@@ -24,7 +25,7 @@ export function gridBot(bot, slot, track) {
   const g = gridSlot(track, slot);
   bot.sim = new CarSim(track, carAt(bot.car).spec);
   bot.sim.reset(g.x, g.z, g.h);
-  Object.assign(bot, { simT: 1, lane: (Math.random() - 0.5) * 6, laneT: 0, lapsDone: 0, lapStart: 0, best: null, useAt: 0, stuckT: 0, startDelay: 0.1 + Math.random() * 0.4 });
+  Object.assign(bot, { simT: 1, lane: (Math.random() - 0.5) * 6, laneT: 0, lapsDone: 0, lapStart: 0, best: null, useAt: 0, stuckT: 0, startDelay: 0.1 + Math.random() * 0.4, skipLap: false, seen: new Map() });
 }
 
 export const botState = b => {
@@ -32,7 +33,7 @@ export const botState = b => {
   return [s.x, s.z, s.h, s.vf, s.steer, s.prog, b.simT, s.y, s.pitch, s.roll, s.flags()];
 };
 
-// api: { track, crates, now, startedAt, laps, up(i), ents, others(bot), takeCrate(bot, i), hit(bot, ent), use(bot), finish(bot, time, best) }
+// api: { track, crates, now, startedAt, laps, up(i), ents, others(bot), takeCrate(bot, i), hit(bot, ent), use(bot), finish(bot, time, best), leads(bot), isNext(bot, metres) }
 export function tickBot(bot, dt, api) {
   const s = bot.sim, { track, crates } = api;
   if (bot.startDelay > 0) { bot.startDelay -= dt; bot.simT += dt * 1000; return; }
@@ -42,6 +43,8 @@ export function tickBot(bot, dt, api) {
     d = ((d % track.n) + track.n) % track.n; if (d > track.n / 2) d -= track.n;
     return { o, d: d * track.spacing };
   });
+
+  const bomb = api.ents.some(e => e.kind === 'bomb' && e.on === bot.id);
 
   // --- choose a lane: towards a crate when empty-handed, away from puddles, round slower cars
   bot.laneT -= dt;
@@ -53,11 +56,16 @@ export function tickBot(bot, dt, api) {
       let best = 60;
       for (const c of crates) if (api.up(c.i)) { const d = ahead(c.s) + Math.abs(c.lat - s.lat) * 1.5; if (d > 5 && d < best) { best = d; bot.lane = c.lat; } }
     }
-    for (const e of api.ents) if (e.kind === 'grease') {
-      const n = nearest(track, e.x, e.z), d = ahead(n.s);
-      if (d < 45 && Math.abs(n.lat - bot.lane) < 3.4 && Math.random() < bot.skill) bot.lane = n.lat > 0 ? n.lat - 4.5 : n.lat + 4.5;
+    for (const e of api.ents) if (DODGE[e.kind] && (e.down !== false)) {
+      const n = nearest(track, e.x, e.z, e.s ?? -1), d = ahead(n.s), clear = DODGE[e.kind];
+      if (d > 45 || Math.abs(n.lat - bot.lane) > clear - 1) continue;
+      if (!bot.seen.has(e.eid)) bot.seen.set(e.eid, Math.random() < (e.kind === 'fake' ? bot.skill * 0.7 : bot.skill));       // each trap is spotted or missed once
+      if (bot.seen.get(e.eid)) bot.lane = n.lat > 0 ? n.lat - clear : n.lat + clear;
     }
-    for (const a of around) if (a.d > 2 && a.d < 14 && a.o.v < s.vf - 1) {
+    if (bomb) {                     // the bomb is on us: go for the nearest car in front
+      const prey = around.filter(a => a.d > 0 && a.d < 45).sort((a, b) => a.d - b.d)[0]; if (prey) bot.lane = nearest(track, prey.o.x, prey.o.z).lat;
+    }
+    if (!bomb) for (const a of around) if (a.d > 2 && a.d < 14 && a.o.v < s.vf - 1) {
       const l = nearest(track, a.o.x, a.o.z).lat;
       if (Math.abs(l - bot.lane) < 2.4) bot.lane = l > 0 ? l - 3.4 : l + 3.4;
     }
@@ -74,7 +82,7 @@ export function tickBot(bot, dt, api) {
     if (bot.finished) continue;
     const c = bot.item ? -1 : crateAt(crates, api.up, s.x, s.z, s.y);
     if (c >= 0) { api.takeCrate(bot, c); bot.useAt = api.now + 800 + Math.random() * 2500; }
-    for (const e of [...api.ents]) if (touches(e, bot.id, s.x, s.z, s.y)) api.hit(bot, e);
+    if (s.ghostT <= 0 && s.rocketT <= 0) for (const e of [...api.ents]) if (touches(e, bot.id, s.x, s.z, s.y)) api.hit(bot, e);
   }
   bot.simT += dt * 1000;
 
@@ -86,15 +94,21 @@ export function tickBot(bot, dt, api) {
   if (bot.item && !bot.finished && api.now > bot.useAt) {
     const near = (a, b) => around.some(e => e.d > a && e.d < b);
     const straight = Math.abs(track.curv[Math.round(s.idx + 25) % track.n]) < 1 / 90;
-    const threat = api.ents.some(e => e.kind === 'dart' && e.owner !== bot.id);
-    const want = { turbo: straight, grease: near(-35, -4), dart: near(8, 90), jammer: true, pulse: near(-RULES.pulseRadius, RULES.pulseRadius), bubble: threat }[bot.item];
-    if (want || api.now > bot.useAt + 7000) api.use(bot);
+    const threat = bomb || api.ents.some(e => (e.kind === 'dart' && e.owner !== bot.id) || (e.kind === 'drone' && e.target === bot.id && e.hover > 0) || (e.kind === 'ball' && Math.abs(gapTo(track, s.idx, e.s)) < 25));
+    const trap = api.ents.some(e => DODGE[e.kind] && e.down !== false && e.owner !== bot.id && Math.hypot(e.x - s.x, e.z - s.z) < 16 && (e.x - s.x) * Math.sin(s.h) + (e.z - s.z) * Math.cos(s.h) > 4);
+    const behind = near(-40, -4);
+    const want = {
+      turbo: straight, triple: straight, spring: trap, rocket: true, grease: behind, marbles: behind, fake: behind, dart: near(8, 90), ball: near(6, 60), balloon: near(10, 65),
+      bomb: !bomb && near(-40, 60), drone: !api.leads(bot), cut: !api.leads(bot), jammer: true, pulse: near(-RULES.pulseRadius, RULES.pulseRadius), swap: api.isNext(bot, 12), ghost: threat || near(-12, 12), bubble: threat,
+    }[bot.item];
+    if (want || api.now > bot.useAt + 7000) { api.use(bot); bot.useAt = api.now + (bot.item ? 700 + Math.random() * 1300 : 0); }
   }
 
   if (!bot.finished && Math.floor(s.prog) > bot.lapsDone) {
     bot.lapsDone = Math.floor(s.prog);
     const t = api.now - api.startedAt, lap = t - bot.lapStart; bot.lapStart = t;
-    if (bot.best === null || lap < bot.best) bot.best = lap;
+    if (!bot.skipLap && (bot.best === null || lap < bot.best)) bot.best = lap;      // a lap cut short by a swap is not a record
+    bot.skipLap = false;
     if (bot.lapsDone >= api.laps) api.finish(bot, t, bot.best);
   }
 }

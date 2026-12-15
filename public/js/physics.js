@@ -1,6 +1,6 @@
 // RC car physics: light, grippy on paving, loose on dirt, with jumps, air control and
 // flips. Runs at a fixed 60 Hz step (see main.js). The server uses it for its drivers too.
-import { nearest, trackPoint, groundAt, rampAt, isDirt, roadY, gapAt, kindAt, safeSpot } from './trackcore.js';
+import { nearest, trackPoint, groundAt, rampAt, isDirt, roadY, gapAt, toGap, kindAt, safeSpot } from './trackcore.js';
 import { CARS } from './cars.js';
 
 // The same for every car. What makes the cars different is in cars.js.
@@ -10,6 +10,8 @@ export const PHYS = {
   carCircleOffset: 1.05,
   flipTime: 1.1,
   wrongWaySecs: 5,     // how long you may go the wrong way before the car is put back
+  springUp: 14,        // how hard a Spring throws the car up
+  rocketSpeed: 62, rocketHeight: 3.3, rocketSecs: 3.6, ghostSecs: 5,
 };
 
 const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
@@ -31,6 +33,7 @@ export class CarSim {
     this.offroad = false; this.dirt = false; this.sliding = false;
     this.wallHit = 0; this.bump = 0; this.flipT = 0; this.knock = 0;   // knock: how hard the last hit was
     this.boostT = 0; this.spinT = 0; this.stallT = 0; this.jamT = 0; this.slowT = 0; this.clock = 0;
+    this.slipT = 0; this.wobble = 0; this.ghostT = 0; this.rocketT = 0; this.softT = 0;     // slipT: hardly any grip. softT: passes through other cars, just after a swap
     const nr = nearest(this.track, x, z, -1);
     this.idx = nr.s; this.lat = nr.lat;
     let frac = nr.s / this.track.n;
@@ -44,19 +47,44 @@ export class CarSim {
 
   // Power-up effects (the server has already decided that they apply)
   apply(item) {
+    // the good ones
     if (item === 'turbo') this.boostT = 2;
-    else {
+    else if (item === 'triple') this.boostT = Math.max(this.boostT, 1.25);
+    else if (item === 'ghost') this.ghostT = PHYS.ghostSecs;
+    else if (item === 'spring') { if (this.flipT <= 0 && this.wetT <= 0) { this.vy = Math.max(this.vy, 0) * 0.4 + PHYS.springUp; this.y += 0.3; this.air = true; this.airT = 0; } }
+    else if (item === 'rocket') {
+      this.rocketT = PHYS.rocketSecs; this.flyV = Math.max(20, this.vf); this.offX = null;
+      this.wetT = this.flipT = this.spinT = this.stallT = this.jamT = this.slowT = this.slipT = this.boostT = 0; this.roll = 0;
+    } else if (item !== 'swap') {
+      // the bad ones
       this.boostT = 0;
+      const slow = k => { this.vx *= k; this.vz *= k; }, up = v => { this.vy = v; this.air = true; this.airT = 0; };
       if (item === 'grease') this.spinT = 1.2;
-      else if (item === 'dart') { this.stallT = 1.4; this.vx *= 0.35; this.vz *= 0.35; }
+      else if (item === 'dart' || item === 'drone') { this.stallT = 1.4; slow(0.35); }
       else if (item === 'jammer') this.jamT = 2;
-      else if (item === 'pulse') { this.slowT = 1.8; this.vx *= 0.6; this.vz *= 0.6; }
+      else if (item === 'pulse') { this.slowT = 1.8; slow(0.6); }
+      else if (item === 'cut') this.slowT = 2.2;
+      else if (item === 'marbles') { this.slipT = 1.7; this.wobble = 1; slow(0.7); }
+      else if (item === 'balloon') { this.slipT = 1.5; this.wobble = 0.3; slow(0.8); }
+      else if (item === 'ball') { this.spinT = 0.6; slow(0.5); up(5); }
+      else if (item === 'fake' || item === 'bomb') { this.spinT = 1.2; slow(0.3); up(item === 'bomb' ? 12 : 9); }
     }
   }
 
   flags() {
     return (this.boostT > 0 ? 1 : 0) | (this.stallT > 0 ? 2 : 0) | (this.jamT > 0 ? 4 : 0) |
-      (this.slowT > 0 ? 8 : 0) | (this.spinT > 0 ? 16 : 0) | (this.air ? 32 : 0) | (this.wetT > 0 ? 64 : 0);
+      (this.slowT > 0 ? 8 : 0) | (this.spinT > 0 ? 16 : 0) | (this.air ? 32 : 0) | (this.wetT > 0 ? 64 : 0) |
+      (this.ghostT > 0 ? 128 : 0) | (this.rocketT > 0 ? 256 : 0) | (this.slipT > 0 ? 512 : 0);
+  }
+
+  // Swap: take over another car's place. at: [x, z, h, speed, progress, y], as the server last heard it.
+  warp([x, z, h, v, prog, y]) {
+    const T = this.track, nr = nearest(T, x, z, (((prog % 1) + 1) % 1) * T.n, 30);
+    this.x = this.px = x; this.z = this.pz = z; this.h = this.ph = h; this.y = this.py = Math.max(y, groundAt(T, nr.s, nr.lat)); this.idx = nr.s; this.lat = nr.lat;
+    this.vx = Math.sin(h) * v; this.vz = Math.cos(h) * v; this.vf = v; this.vl = this.vy = 0;
+    this.lastFrac = ((nr.s / T.n) % 1 + 1) % 1; this.prog = Math.round(prog - this.lastFrac) + this.lastFrac;
+    this.pitch = this.roll = this.steer = 0; this.air = false; this.flipT = this.spinT = this.wetT = this.boostT = 0; this.softT = 0.8;
+    this.wrongWay = 0; this.wrongOn = false; this.wrongLeft = PHYS.wrongWaySecs;
   }
 
   // Put the car back on the track, facing the right way. Close to a jump it goes back far enough for a run-up.
@@ -66,7 +94,7 @@ export class CarSim {
     const p = trackPoint(this.track, this.idx, Math.max(-4, Math.min(4, this.lat)));
     this.x = this.px = p.x; this.z = this.pz = p.z; this.h = this.ph = p.h;
     this.y = this.py = groundAt(this.track, this.idx, this.lat);
-    this.vx = this.vz = this.vy = 0; this.pitch = this.roll = 0; this.flipT = this.spinT = 0; this.air = false; this.wetT = this.boostT = 0;
+    this.vx = this.vz = this.vy = 0; this.pitch = this.roll = 0; this.flipT = this.spinT = 0; this.air = false; this.wetT = this.boostT = this.slipT = this.rocketT = 0;
     this.vf = this.vl = 0; this.wrongWay = 0; this.wrongOn = false; this.wrongLeft = PHYS.wrongWaySecs;
   }
 
@@ -80,11 +108,13 @@ export class CarSim {
     const T = this.track, C = T.cfg, S = this.spec;
     this.px = this.x; this.pz = this.z; this.ph = this.h; this.py = this.y;
     this.clock += dt;
-    for (const k of ['boostT', 'spinT', 'stallT', 'jamT', 'slowT', 'landed', 'bump', 'wallHit']) this[k] = Math.max(0, this[k] - dt);
+    for (const k of ['boostT', 'spinT', 'stallT', 'jamT', 'slowT', 'slipT', 'ghostT', 'softT', 'landed', 'bump', 'wallHit']) this[k] = Math.max(0, this[k] - dt);
 
     let { steer, throttle, brake } = rawInput;
     if (this.jamT > 0) steer = Math.max(-1, Math.min(1, steer * 0.35 + Math.sin(this.clock * 9) * 0.6 + Math.sin(this.clock * 23) * 0.35));
     if (this.stallT > 0) throttle = 0;
+    if (this.rocketT > 0) { this.fly(dt, steer); return; }
+    if (this.slipT > 0) { throttle *= 0.45; steer = Math.max(-1, Math.min(1, steer * 0.7 + Math.sin(this.clock * 8) * 0.45 * this.wobble)); }
 
     // --- steering servo
     const rate = (Math.abs(steer) < Math.abs(this.steer) || steer * this.steer < 0) ? S.steerOut : S.steerIn;
@@ -137,6 +167,7 @@ export class CarSim {
       let grip = this.offroad ? S.gripGrass : this.dirt ? S.gripDirt : S.grip;
       if (loose) grip = Math.min(grip, S.gripSlide);
       grip *= (1 - S.tail * Math.min(1, nose)) * (1 - S.powerSlide * this.wheelspin);
+      if (this.slipT > 0) grip *= 0.14;
       vl *= Math.exp(-grip * dt);
       this.sliding = Math.abs(vl) > 4.5;
 
@@ -150,7 +181,7 @@ export class CarSim {
       this.vz = cosH * vf - sinH * vl;
     }
 
-    if (others) this.bumpCars(others);
+    if (others && this.ghostT <= 0 && this.softT <= 0) this.bumpCars(others);
 
     this.x += this.vx * dt; this.z += this.vz * dt;
 
@@ -239,12 +270,7 @@ export class CarSim {
     this.offroad = !this.air && !kind && absLat > C.halfWidth + C.kerbWidth + 0.3;
     this.dirt = !this.offroad && isDirt(T, this.idx);
 
-    // --- progress round the lap
-    const frac = ((this.idx / T.n) % 1 + 1) % 1;
-    let dp = frac - this.lastFrac;
-    if (dp > 0.5) dp -= 1; else if (dp < -0.5) dp += 1;
-    this.prog += dp;
-    this.lastFrac = frac;
+    this.lapOn();
 
     this.vf = this.vx * Math.sin(this.h) + this.vz * Math.cos(this.h);
     this.vl = this.vx * Math.cos(this.h) - this.vz * Math.sin(this.h);
@@ -263,6 +289,41 @@ export class CarSim {
         if (this.wrongWay === 0) { this.wrongOn = false; this.wrongLeft = PHYS.wrongWaySecs; }
       }
     }
+  }
+
+  // progress round the lap
+  lapOn() {
+    const frac = ((this.idx / this.track.n) % 1 + 1) % 1;
+    let dp = frac - this.lastFrac;
+    if (dp > 0.5) dp -= 1; else if (dp < -0.5) dp += 1;
+    this.prog += dp;
+    this.lastFrac = frac;
+  }
+
+  // Rocket Ride: the car flies along the track by itself; you can only lean to either side. It slows for tight
+  // bends, and never lets go of you over a gap, or so close to one that you would land in it.
+  fly(dt, steer) {
+    const T = this.track, sp = T.spacing, i0 = Math.round(this.idx);
+    let bend = 0; for (let o = 0; o < 26; o += 3) bend = Math.max(bend, Math.abs(T.curv[(i0 + o) % T.n]));
+    const ending = this.rocketT < 0.6, want = Math.min(PHYS.rocketSpeed, 2.7 / Math.max(bend, 1e-4), ending ? 44 : 1e9);
+    this.flyV += Math.max(-110 * dt, Math.min(90 * dt, want - this.flyV));
+    this.rocketT -= dt;
+    if (this.rocketT <= 0 && T.gaps.length && (gapAt(T, this.idx) || toGap(T, this.idx) < 34 || toGap(T, this.idx) > T.length - 30)) this.rocketT = dt / 2;
+    this.steer += (steer - this.steer) * Math.min(1, 8 * dt);
+    this.lat += (-this.lat * 1.6 + this.steer * 9) * dt; this.lat = Math.max(-5.5, Math.min(5.5, this.lat));
+    this.idx = (this.idx + this.flyV * dt / sp) % T.n;
+    const p = trackPoint(T, this.idx, this.lat), q = trackPoint(T, this.idx + 6 / sp, this.lat);
+    if (this.offX === null) { this.offX = this.x - p.x; this.offZ = this.z - p.z; }        // ease from where the car was onto the path
+    const ease = Math.exp(-7 * dt); this.offX *= ease; this.offZ *= ease; this.x = p.x + this.offX; this.z = p.z + this.offZ;
+    this.h += wrap(Math.atan2(q.x - p.x, q.z - p.z) - this.h) * Math.min(1, 9 * dt);
+    const floor = gapAt(T, this.idx) ? roadY(T, this.idx) : groundAt(T, this.idx, this.lat);
+    this.y += (Math.max(roadY(T, this.idx), roadY(T, this.idx + 12 / sp)) + PHYS.rocketHeight - this.y) * Math.min(1, 5 * dt); this.y = Math.max(this.y, floor + (this.rocketT < PHYS.rocketSecs - 0.4 ? 0.8 : 0.1));
+    this.vx = Math.sin(this.h) * this.flyV; this.vz = Math.cos(this.h) * this.flyV; this.vf = this.flyV; this.vl = this.vy = 0;
+    this.pitch += (-0.08 - this.pitch) * Math.min(1, 6 * dt); this.roll += ((ending ? 0 : -this.steer * 0.4) - this.roll) * Math.min(1, 8 * dt);
+    this.air = true; this.airT = 0.5; this.offroad = this.sliding = false; this.dirt = false; this.planks = kindAt(T, this.idx) === 1; this.wheelspin = 0;
+    this.wrongWay = 0; this.wrongOn = false; this.wrongLeft = PHYS.wrongWaySecs;
+    this.lapOn();
+    if (this.rocketT <= 0) { this.rocketT = 0; this.roll = 0; }
   }
 
   // Soft push between cars; each player resolves their own car. Every car is two circles

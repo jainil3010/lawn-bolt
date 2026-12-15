@@ -10,9 +10,10 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import { makeBot, gridBot, botState, tickBot } from './bots.js';
-import { RULES, rollItem, makeDart, floorAt, stepDart, cratePositions } from './public/js/items.js';
+import { ITEMS, SELF, RULES, rollItem, makeEnt, stepEnt, aimBalloon, bumping, lapSpot, cratePositions } from './public/js/items.js';
 import { carAt, clampCar } from './public/js/cars.js';
 import { clampMap, trackFor } from './public/js/maps.js';
+import { nearest, gapAt } from './public/js/trackcore.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -28,6 +29,7 @@ const TICK_MS = 50;
 const MAX_ROOMS = 50;
 const MAX_CLIENTS = 200;
 const MAX_MSGS_PER_SEC = 80;     // a player sends about 20 a second
+const TESTING = process.env.LB_TEST === '1';      // only for tools/: lets a test hand out chosen items
 
 // Set by tools/online.js when a public tunnel is open; shown in the lobby instead of the Wi-Fi link.
 let PUBLIC_URL = '';
@@ -167,7 +169,7 @@ function startRace(room) {
   room.state = 'countdown';
   room.results = [];
   const grid = [];
-  for (const p of room.players.values()) { p.racing = true; p.finished = false; p.s = null; p.item = null; p.shieldUntil = p.immuneUntil = 0; if (p.bot) gridBot(p, grid.length, room.track); grid.push(p.id); }
+  for (const p of room.players.values()) { p.racing = true; p.finished = false; p.s = null; p.item = null; p.uses = 0; p.shieldUntil = p.immuneUntil = p.safeUntil = p.warpUntil = 0; if (p.bot) gridBot(p, grid.length, room.track); grid.push(p.id); }
   broadcast(room, roomInfo(room));
   broadcast(room, { t: 'countdown', ms: COUNTDOWN_MS, grid, laps: room.laps, map: room.map });
   room.goTimer = setTimeout(() => {
@@ -271,14 +273,22 @@ function takeCrate(room, p, i) {
   if (Math.hypot(c.x - p.s[0], c.z - p.s[1]) > 18) return;        // nowhere near it
   room.crateUpAt[i] = now + RULES.crateRespawnMs;
   const order = standings(room);
-  p.item = rollItem(order.indexOf(p) + 1, order.length);
-  broadcast(room, { t: 'crate', i, id: p.id, item: p.item, ms: RULES.crateRespawnMs });
+  // only one drone and one bomb about at a time
+  const allow = id => (!room.only || room.only.includes(id)) && !(ITEMS[id].one && (room.ents.some(e => e.kind === id) || order.some(q => q.item === id)));
+  give(p, rollItem(order.indexOf(p) + 1, order.length, Math.random, allow));
+  broadcast(room, { t: 'crate', i, id: p.id, item: p.item, n: p.uses, ms: RULES.crateRespawnMs });
 }
+function give(p, item) { p.item = item; p.uses = ITEMS[item].uses || 1; }
 
-// Returns nothing; tells everyone whether the hit landed or was blocked.
+const spotOf = (room, p) => lapSpot(room.track, p.s[5]);
+// Ghosts and rockets cannot be touched. The flags come from the car itself, safeUntil covers the moment before they arrive.
+const away = (p, now) => now < p.safeUntil || (p.s[10] & (128 | 256)) !== 0;
+
+// Tells everyone whether the hit landed or was blocked. eid: the thing that hit, if it is used up by this.
+// Returns false when nothing happened because the victim cannot be hit just now.
 function strike(room, victim, item, by, eid) {
   const now = Date.now();
-  if (now < victim.immuneUntil) return false;
+  if (now < victim.immuneUntil || away(victim, now)) return false;
   const blocked = now < victim.shieldUntil;
   if (blocked) victim.shieldUntil = 0;
   victim.immuneUntil = now + (blocked ? 600 : RULES.immuneMs);
@@ -286,37 +296,97 @@ function strike(room, victim, item, by, eid) {
   broadcast(room, { t: 'hit', id: victim.id, by: by.id, item, blocked, eid: eid || 0 });
   return true;
 }
+const drop = (room, ent) => { room.ents = room.ents.filter(e => e !== ent); };
+const ownerOf = (room, ent, victim) => room.players.get(ent.owner) || victim;
 
+// "This thing touched my car": puddles, crates and balls are used up, marbles and wet patches stay for the next one.
 function entHit(room, victim, ent) {
-  const owner = room.players.get(ent.owner) || victim;
-  if (ent.kind === 'dart' && ent.owner === victim.id) return;
+  if (ent.kind === 'drone' || ent.kind === 'bomb' || (ent.kind === 'balloon' && !ent.down)) return;
+  if ((ent.kind === 'dart' || ent.kind === 'balloon') && ent.owner === victim.id) return;
   if (Math.hypot(ent.x - victim.s[0], ent.z - victim.s[1]) > 30) return;
-  if (strike(room, victim, ent.kind, owner, ent.eid)) room.ents = room.ents.filter(e => e !== ent);
+  const stays = ent.kind === 'balloon' || (ent.kind === 'marbles' && ent.hits + 1 < RULES.marblesHits);
+  if (!strike(room, victim, ent.kind, ownerOf(room, ent, victim), stays ? 0 : ent.eid)) return;
+  if (stays) ent.hits = (ent.hits || 0) + 1; else drop(room, ent);
 }
 
+// Returns false if the item could not be used just now; the player then still has it.
 function useItem(room, p) {
-  const item = p.item;
-  if (!item) return;
-  p.item = null;
-  const [x, z, h] = p.s;
+  const item = p.item, now = Date.now(), T = room.track;
+  if (!item || !ITEMS[item]) return false;
+  const [x, z, h, v] = p.s, order = standings(room), k = order.indexOf(p), next = k > 0 ? order[k - 1] : null;
+  const refuse = why => { if (!p.bot) send(p.ws, { t: 'keep', item: p.item, n: p.uses, why }); return false; };
   const msg = { t: 'use', id: p.id, item };
-  if (item === 'grease') {
-    const e = { eid: room.nextEid++, kind: 'grease', owner: p.id, x: x - Math.sin(h) * 4.5, z: z - Math.cos(h) * 4.5, age: 0 };
-    e.y = floorAt(room.track, e.x, e.z);
-    room.ents.push(e); Object.assign(msg, { eid: e.eid, x: e.x, z: e.z });
-  } else if (item === 'dart') {
-    const e = makeDart(room.track, room.nextEid++, p.id, x, z);
-    room.ents.push(e); Object.assign(msg, { eid: e.eid, x, z });
-  } else if (item === 'bubble') p.shieldUntil = Date.now() + RULES.bubbleMs;
-  else if (item === 'turbo' && p.bot) p.sim.apply('turbo');
+  let hit = [];                                    // who it strikes at once
+
+  if (item === 'swap') {
+    if (!next) { give(p, 'bubble'); return refuse('Nobody ahead of you: it turned into a Bubble Guard'); }
+    const busy = q => (q.s[10] & (32 | 64 | 128 | 256)) || Math.abs(q.s[9]) > 0.2 || now < q.safeUntil || now < q.warpUntil || gapAt(T, nearest(T, q.s[0], q.s[1], spotOf(room, q), 30).s);
+    if (busy(p) || busy(next) || now < next.immuneUntil) return refuse('Not right now. Try again in a moment');
+    const shielded = now < next.shieldUntil;
+    strike(room, next, 'swap', p);
+    if (!shielded) {
+      const pose = q => [q.s[0], q.s[1], q.s[2], q.s[3], q.s[5], q.s[7]], mine = pose(p), theirs = pose(next);
+      msg.at = { [p.id]: theirs, [next.id]: mine };
+      for (const [q, to] of [[p, theirs], [next, mine]]) {
+        q.s = [to[0], to[1], to[2], to[3], 0, to[4], q.s[6], to[5], 0, 0, 0];
+        if (q.bot) { q.sim.warp(to); if (Math.floor(q.sim.prog) > q.lapsDone) q.skipLap = true; }
+        else q.warpUntil = now + 1500;             // until it says it has moved, what it sends is out of date
+      }
+    }
+  } else if (item === 'grease' || item === 'marbles' || item === 'fake' || item === 'dart' || item === 'ball' || item === 'drone' || item === 'bomb' || item === 'balloon') {
+    const back = item === 'grease' || item === 'fake' ? 4.5 : item === 'marbles' ? 6 : item === 'ball' ? -4 : 0;
+    Object.assign(msg, { eid: room.nextEid++, x: x - Math.sin(h) * back, z: z - Math.cos(h) * back, y: p.s[7], h, s: spotOf(room, p) });
+    const rest = order.filter(q => q !== p && !away(q, now));
+    if (item === 'drone') msg.target = (order[0] === p ? order[1] : order[0])?.id ?? 0;
+    if (item === 'bomb') {                         // sticks to the nearest car
+      const near = rest.sort((a, b) => Math.hypot(a.s[0] - x, a.s[1] - z) - Math.hypot(b.s[0] - x, b.s[1] - z))[0];
+      if (!near) return refuse('Nobody to stick it on');
+      msg.on = near.id;
+    }
+    if (item === 'balloon') { const car = q => ({ s: spotOf(room, q), v: q.s[3], lat: nearest(T, q.s[0], q.s[1], spotOf(room, q), 30).lat }); Object.assign(msg, aimBalloon(T, car(p), rest.map(car))); }
+    room.ents.push(makeEnt(T, item, msg, p.id));
+  } else if (item === 'bubble') p.shieldUntil = now + RULES.bubbleMs;
+  else if (item === 'ghost') p.safeUntil = now + RULES.ghostMs;
+  else if (item === 'rocket') p.safeUntil = now + RULES.rocketMs;
+  else if (item === 'jammer') { const t = next || order[1]; if (t) hit = [t]; }          // the car ahead, or the chaser if you lead
+  else if (item === 'cut') hit = next ? order.slice(0, k) : order.slice(1, 2);
+  else if (item === 'pulse') hit = order.filter(o => o !== p && Math.hypot(o.s[0] - x, o.s[1] - z) < RULES.pulseRadius);
+  if (SELF.has(item) && p.bot) p.sim.apply(item);
+
+  if (--p.uses <= 0) { p.item = null; p.uses = 0; }
   broadcast(room, msg);
-  if (item === 'jammer') {
-    const order = standings(room), k = order.indexOf(p);
-    const target = k > 0 ? order[k - 1] : order[1];              // the car ahead, or the chaser if you lead
-    if (target) strike(room, target, 'jammer', p);
-  } else if (item === 'pulse') {
-    for (const o of standings(room)) if (o !== p && Math.hypot(o.s[0] - x, o.s[1] - z) < RULES.pulseRadius) strike(room, o, 'pulse', p);
+  for (const o of hit) strike(room, o, item, p);
+  return true;
+}
+
+// What balloons, drones and bombs do by themselves.
+function tickEnts(room, dt, cars, now) {
+  for (const e of [...room.ents]) {
+    const alive = stepEnt(room.track, e, dt, cars);
+    if (e.kind === 'balloon' && e.burst) {
+      e.burst = false;
+      if (e.y < -0.5) drop(room, e);               // fell in the water
+      for (const q of standings(room)) if (Math.abs(q.s[7] - e.y) < 2 && Math.hypot(q.s[0] - e.x, q.s[1] - e.z) < RULES.burstRadius && q.id !== e.owner) strike(room, q, 'balloon', ownerOf(room, e, q));
+    } else if (e.kind === 'drone' && (!alive || e.hover >= RULES.droneHover)) {
+      const q = room.players.get(e.target);
+      if (!alive || !canPlay(room, q) || !strike(room, q, 'drone', ownerOf(room, e, q), e.eid)) broadcast(room, { t: 'gone', eid: e.eid });
+      drop(room, e);
+    } else if (e.kind === 'bomb') tickBomb(room, e, now);
+    else if (!alive) drop(room, e);
   }
+}
+function tickBomb(room, e) {
+  const q = room.players.get(e.on);
+  if (!canPlay(room, q)) { drop(room, e); broadcast(room, { t: 'gone', eid: e.eid }); return; }
+  const at = p => ({ x: p.s[0], z: p.s[1], h: p.s[2], y: p.s[7] }), here = at(q), now = Date.now();
+  if (e.age >= RULES.fuseMs) {
+    drop(room, e); broadcast(room, { t: 'boom', eid: e.eid, x: here.x, y: here.y, z: here.z });
+    for (const o of standings(room)) if (Math.abs(o.s[7] - here.y) < 4 && Math.hypot(o.s[0] - here.x, o.s[1] - here.z) < RULES.bombRadius) strike(room, o, 'bomb', ownerOf(room, e, o));
+    return;
+  }
+  if (e.heldMs < RULES.bombKeepMs || away(q, now)) return;
+  const to = standings(room).find(o => o !== q && !away(o, now) && !(o.id === e.from && e.heldMs < RULES.bombBackMs) && bumping(here, at(o)));
+  if (to) { e.from = q.id; e.on = to.id; e.heldMs = 0; broadcast(room, { t: 'bomb', eid: e.eid, on: to.id }); }
 }
 
 function tickRoom(room, now) {
@@ -327,16 +397,12 @@ function tickRoom(room, now) {
   while (n-- > 0) {
     room.tickAt += TICK_MS;
     const dt = TICK_MS / 1000;
-    const cars = standings(room).map(p => ({ id: p.id, x: p.s[0], z: p.s[1] }));
-    room.ents = room.ents.filter(e => {
-      if (e.kind === 'dart') return stepDart(room.track, e, dt, cars);
-      e.age += TICK_MS; return e.age < RULES.puddleMs;
-    });
+    tickEnts(room, dt, standings(room).map(p => ({ id: p.id, x: p.s[0], z: p.s[1], s: spotOf(room, p) })), now);
     const api = {
       track: room.track, crates: room.crates, now, startedAt: room.startedAt, laps: room.laps, ents: room.ents,
       up: i => now >= room.crateUpAt[i],
-      others: b => racers.filter(p => p !== b && p.s).map(p => ({ id: p.id, x: p.s[0], z: p.s[1], h: p.s[2], v: p.s[3], y: p.s[7], m: carAt(p.car).spec.mass })),
-      takeCrate: (b, i) => takeCrate(room, b, i), use: b => useItem(room, b),
+      others: b => racers.filter(p => p !== b && p.s && !away(p, now)).map(p => ({ id: p.id, x: p.s[0], z: p.s[1], h: p.s[2], v: p.s[3], y: p.s[7], m: carAt(p.car).spec.mass })),
+      takeCrate: (b, i) => takeCrate(room, b, i), use: b => useItem(room, b), leads: b => standings(room)[0] === b, isNext: (b, far) => { const o = standings(room), k = o.indexOf(b); return k > 0 && (o[k - 1].s[5] - b.s[5]) * room.track.length > far; },
       hit: (b, e) => { if (room.ents.includes(e)) entHit(room, b, e); },
       finish: (b, time, best) => recordFinish(room, b, time, best),
     };
@@ -416,6 +482,12 @@ function onMessage(player, msg) {
       if (ent) entHit(room, player, ent);
       break;
     }
+    case 'warped':     // "I am in the other car's place now"
+      player.warpUntil = 0;
+      break;
+    case 'give':       // tests only
+      if (TESTING && room) { if (Array.isArray(msg.only)) room.only = msg.only.filter(id => ITEMS[id]); const q = room.players.get(msg.id) || player; if (ITEMS[msg.item]) { give(q, msg.item); if (!q.bot) send(q.ws, { t: 'keep', item: q.item, n: q.uses }); } }
+      break;
     case 'look':
       if (room && room.state === 'lobby') {
         if (msg.color !== undefined) player.color = Math.max(0, Math.min(7, num(msg.color) | 0));
@@ -427,6 +499,7 @@ function onMessage(player, msg) {
     case 's': {
       // d = [x, z, heading, speed, steer, progress, senderSimTimeMs, y, pitch, roll, effectFlags]
       if (!room || !player.racing || !Array.isArray(msg.d) || msg.d.length < 11) return;
+      if (Date.now() < player.warpUntil) return;            // sent before it heard that it was swapped
       player.s = msg.d.slice(0, 11).map(v => num(v));
       relay(room, player);
       break;
@@ -445,7 +518,7 @@ function onMessage(player, msg) {
 const wss = new WebSocketServer({ server, maxPayload: 4096 });
 wss.on('connection', ws => {
   if (wss.clients.size > MAX_CLIENTS) { send(ws, { t: 'error', msg: 'The server is full right now.' }); ws.close(); return; }
-  const player = { id: nextId++, ws, room: null, name: 'Racer', color: 0, car: 0, racing: false, finished: false, s: null, item: null, shieldUntil: 0, immuneUntil: 0, alive: true, msgT: 0, msgN: 0 };
+  const player = { id: nextId++, ws, room: null, name: 'Racer', color: 0, car: 0, racing: false, finished: false, s: null, item: null, uses: 0, shieldUntil: 0, immuneUntil: 0, safeUntil: 0, warpUntil: 0, alive: true, msgT: 0, msgN: 0 };
   ws.on('message', data => {
     // flood guard: ignore anything past the per-second budget, drop the connection if it is far over
     const now = Date.now();

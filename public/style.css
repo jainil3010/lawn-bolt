@@ -104,6 +104,8 @@ input::placeholder { color: rgba(255, 247, 234, 0.35); }
 .bars i { display: block; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
 .bars em { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #ffc15e, var(--accent2)); transition: width 0.25s; }
 .carpick .hint { min-height: 32px; margin-top: 6px; }
+#lobby .carpick .hint { min-height: 0; }
+#lobby .players { max-height: 168px; }
 
 /* results */
 .results { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; max-height: 46vh; overflow-y: auto; }
@@ -115,6 +117,8 @@ input::placeholder { color: rgba(255, 247, 234, 0.35); }
 .results li.pending { opacity: 0.6; }
 
 /* settings */
+.vols label { display: grid; grid-template-columns: 104px 1fr; align-items: center; height: 34px; font-size: 14px; }
+.vols input { width: 100%; accent-color: var(--accent); }
 .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .seg button { height: 42px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.07); font-weight: 700; font-size: 14px; }
 .seg button.on { background: var(--accent); color: #12301d; border-color: transparent; }
@@ -194,7 +198,7 @@ body.touch #hud-speed { bottom: calc(10px + var(--sb)); }
 @media (min-width: 900px) and (min-height: 481px) {
   #menu, #lobby { justify-content: flex-start; padding-left: 5vw; background: linear-gradient(90deg, rgba(10, 34, 20, 0.55), rgba(10, 34, 20, 0) 70%); }
   #menu .panel, #lobby .panel { margin: auto 0; }
-  #lobby .panel.wide { width: min(560px, 100%); }
+  #lobby .panel.wide { width: min(620px, 100%); padding: 18px 22px; }
 }
 
 /* ---------- small screens / phones in landscape ---------- */

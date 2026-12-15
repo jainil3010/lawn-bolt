@@ -59,7 +59,7 @@ let track = world.load(pick('map', clampMap)), crates = cratePositions(track);  
 const scene = world.scene;
 const camera = new THREE.PerspectiveCamera(60, 1, 0.5, 7000);
 const fx = new Particles(scene, 260);
-const audio = new GameAudio();
+const audio = new GameAudio(isMobile); audio.setMap(track.map);
 const itemFx = new ItemFx(scene, fx); itemFx.setTrack(track, crates);
 const input = new Input($('touch'));
 const net = new Net();
@@ -188,12 +188,12 @@ function setCar(i) {
     const old = me.car, at = me.sim; scene.remove(old.group); old.dispose();
     me.car = createCar(i, CAR_COLORS[G.color].hex); scene.add(me.car.group); setBlob(me.car);
     me.sim = new CarSim(track, carAt(i).spec); me.sim.reset(at.x, at.z, at.h);
-    audio.setCar(carAt(i));
+    audio.setCar(carAt(i), true);
     if (G.state === 'lobby') net.send({ t: 'look', car: i });
   }
   paintCar();
 }
-paintCar();
+paintCar(); audio.setCar(carAt(G.car));
 
 // ---------- choosing a map (the host picks, everyone loads the same one) ----------
 MAPS.forEach((m, i) => {
@@ -286,7 +286,6 @@ net.on('snap', m => {
 // ---------- power-ups ----------
 const nameOf = id => (id === G.myId ? 'You' : (G.room && G.room.players.find(p => p.id === id) || {}).name || 'Someone');
 const spotOf = id => (id === G.myId ? pose : (remotes.get(id) || {}).cur);
-const loudness = p => (p ? Math.max(0, 1 - Math.hypot(p.x - camera.position.x, p.z - camera.position.z) / 90) : 0);
 const rgbOf = item => { const c = new THREE.Color(ITEMS[item].color); return [c.r, c.g, c.b]; };
 
 function setItem(item) {
@@ -326,7 +325,7 @@ net.on('crate', m => {
 });
 net.on('use', m => {
   const p = spotOf(m.id), mine = m.id === G.myId;
-  audio.sfx(m.item, mine ? 1 : loudness(p));
+  if (mine || p) audio.sfx(m.item, mine ? null : p);
   if (m.item === 'grease') itemFx.addPuddle(m, m.id);
   else if (m.item === 'dart') itemFx.addDart(m, m.id);
   else if (m.item === 'bubble') { const o = mine ? me : remotes.get(m.id); if (o) o.shieldUntil = performance.now() + RULES.bubbleMs; }
@@ -339,7 +338,7 @@ net.on('hit', m => {
   const o = mine ? me : remotes.get(m.id);
   if (m.blocked && o) o.shieldUntil = 0;
   if (p) { itemFx.burst(p.x, (p.y || 0) + 1.2, p.z, rgbOf(m.blocked ? 'bubble' : m.item), 22, 10); itemFx.ring(p.x, p.z, ITEMS[m.blocked ? 'bubble' : m.item].color, 6, 0.4); }
-  audio.sfx(m.blocked ? 'block' : 'hit', mine || m.by === G.myId ? 1 : loudness(p));
+  if (mine || p) audio.sfx(m.blocked ? 'block' : 'hit', mine ? null : p);
   if (mine) {
     me.immuneUntil = performance.now() + (m.blocked ? 600 : RULES.immuneMs);
     if (!m.blocked) { me.sim.apply(m.item); me.shake = 1; }
@@ -494,7 +493,7 @@ function go() {
   world.setStartLights(5, 0x40ff80);
   setTimeout(() => { if (G.state !== 'countdown') world.setStartLights(0, 0); }, 2500);
   setCount('GO!', true);
-  audio.beep(880, 0.5, 0.16);
+  audio.sfx('go');
   setTimeout(() => { if (G.state !== 'countdown') show($('countdown'), false); }, 900);
   updateOverlays();
 }
@@ -514,7 +513,7 @@ function tickCountdown(now) {
   if (left <= 0) { go(); return; }
   const n = Math.ceil(left / 1000);
   if (n <= 3) {
-    if (G.countShown !== String(n)) audio.beep(440, 0.16, 0.14);
+    if (G.countShown !== String(n)) audio.sfx('ready');
     setCount(String(n), false);
   }
   world.setStartLights(Math.min(5, Math.floor((4000 - left) / 800) + 1), 0xff2a1a);
@@ -529,10 +528,9 @@ function onLap(now) {
     G.state = 'finished'; setItem(null);
     net.send({ t: 'finish', time: Math.round(G.finishTime), best: Math.round(G.bestLap) });
     banner('FINISH!');
-    audio.beep(660, 0.2); setTimeout(() => audio.beep(990, 0.4), 180);
+    audio.sfx('finish');
     setTimeout(() => { updateOverlays(); renderResults(); }, 1400);
-  } else if (G.lapsDone === G.laps - 1) banner('FINAL LAP');
-  else banner('LAP ' + (G.lapsDone + 1));
+  } else { audio.sfx('lap', null, G.lapsDone === G.laps - 1 ? 1.19 : 1); banner(G.lapsDone === G.laps - 1 ? 'FINAL LAP' : 'LAP ' + (G.lapsDone + 1)); }
 }
 
 let bannerTimer = 0;
@@ -614,6 +612,10 @@ const ICON_OFF = '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zM17 9.5
 function paintSound() { $('btn-sound').innerHTML = audio.muted ? ICON_OFF : ICON_ON; }
 paintSound();
 $('btn-sound').addEventListener('click', () => { audio.start(); audio.setMuted(!audio.muted); paintSound(); });
+// sound is allowed to begin with the first tap or key press
+for (const ev of ['pointerup', 'keydown']) window.addEventListener(ev, () => audio.start(), { once: true });
+document.addEventListener('click', e => { if (e.target.closest('.btn, .maps button, .swatches button')) audio.tick(); });
+for (const el of document.querySelectorAll('[data-vol]')) { el.value = audio.volume[el.dataset.vol]; el.addEventListener('input', () => audio.setVolume(el.dataset.vol, Number(el.value))); }
 $('btn-full').addEventListener('click', () => {
   const el = document.documentElement;
   try {
@@ -672,6 +674,7 @@ function showcaseCamera(time) {
   const n = G.room ? G.room.players.length : 1;
   const back = 11 + Math.min(3, Math.floor((n - 1) / 2)) * 4.5;      // centre of the occupied grid rows
   const c = trackPoint(track, -back / track.spacing, 0);
+  if (G.state === 'lobby') { c.x += (me.sim.x - c.x) * 0.8; c.z += (me.sim.z - c.z) * 0.8; }      // you are choosing a car: keep it in view
   const a = Math.sin(time * 0.11) * 0.95;
   const R = 9.8 + Math.min(3, Math.floor((n - 1) / 2)) * 0.2;
   const fx_ = Math.sin(c.h), fz_ = Math.cos(c.h), lx = Math.cos(c.h), lz = -Math.sin(c.h);
@@ -765,10 +768,11 @@ function stepLocal(now) {
   me.braking = inp.brake > 0 && sim.vf > 1; me.throttle = inp.throttle;
   const others = [];
   for (const r of remotes.values()) if (r.racing && r.buf.length) others.push(r.cur);
-  const wasAir = sim.air, wasBump = sim.bump + sim.wallHit;
+  const wasAir = sim.air, wasBump = sim.bump + sim.wallHit, wasFlip = sim.flipT;
   sim.step(STEP, inp, others);
-  if (wasAir && !sim.air) { audio.sfx('land'); me.shake = Math.max(me.shake, 0.35); }
-  if (!wasBump && sim.bump + sim.wallHit > 0) audio.sfx('bump');
+  if (!wasFlip && sim.flipT > 0) audio.sfx('tumble');
+  if (wasAir && !sim.air) { audio.land(sim.knock); me.shake = Math.max(me.shake, 0.35); }
+  if (!wasBump && sim.bump + sim.wallHit > 0 && !sim.landed) audio.knock(sim.knock);
   if (G.state === 'racing') {
     // tell the server what we touched; it decides what happens
     if (!me.item && now - me.askedAt > 400) {
@@ -831,7 +835,7 @@ function updateHud(now, dt) {
 let itemAcc = 0;
 const DUST = { dirt: [0.62, 0.46, 0.3], sawdust: [0.82, 0.66, 0.42], grass: [0.5, 0.55, 0.3], carpet: null };
 let last = performance.now(), fpsT = 0, fpsN = 0, fpsHold = 5;
-const focus = new THREE.Vector3();
+const focus = new THREE.Vector3(), look = new THREE.Vector3(), heard = [];
 
 // ?loop=timer drives the loop from a timer instead of the screen refresh (for testing in a hidden window)
 const timerLoop = params.get('loop') === 'timer';
@@ -930,7 +934,15 @@ function frameBody(now) {
   else { showcaseCamera(time); focus.set(camera.position.x, 0, camera.position.z); }
 
   world.update(dt, time, focus, camera);
-  audio.engine(Math.abs(pose.v) / sim.spec.maxSpeed, me.throttle, simulate, sim.air);
+  // sound: your own car, the cars around you, and where your ears are
+  const lined = s === 'countdown' && me.inRace, sideways = simulate ? sim.vl : 0;
+  heard.length = 0;
+  for (const r of remotes.values()) if (r.racing && r.buf.length) {
+    const c = r.cur, top = carAt(r.type).spec.maxSpeed; r.gas = (r.gas ?? 0) + ((c.braking || Math.abs(c.v) < (r.lastV ?? 0) - 0.02 ? 0 : 1) - (r.gas ?? 0)) * Math.min(1, dt * 8); r.lastV = Math.abs(c.v);
+    heard.push({ id: r.id, kind: carAt(r.type).sound, x: c.x, z: c.z, vx: Math.sin(c.h) * c.v, vz: Math.cos(c.h) * c.v, speed: Math.abs(c.v) / top, throttle: r.gas });
+  }
+  camera.getWorldDirection(look);
+  audio.frame(dt, { on: simulate || lined, v: pose.v, speed: Math.abs(pose.v) / sim.spec.maxSpeed, throttle: lined ? input.get().throttle : simulate ? me.throttle : 0, free: lined || sim.air, air: sim.air, spin: pose.spin, slide: sideways, surface: sim.offroad ? 'off' : sim.dirt ? 'loose' : 'road', vx: simulate ? sim.vx : 0, vz: simulate ? sim.vz : 0 }, heard, { x: camera.position.x, z: camera.position.z, h: Math.atan2(look.x, look.z) });
   if (s !== 'menu' && s !== 'lobby') updateHud(now, dt);
 
   if (useBloom && composer) composer.render(dt); else renderer.render(scene, camera);

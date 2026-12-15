@@ -1,6 +1,6 @@
 # Lawn Bolt
 
-RC car racing in a back garden, in the browser, on phones and PCs. Pick up battery crates,
+RC car racing in the browser, on phones and PCs: four cars, three tracks. Pick up battery crates,
 get a power-up and use it on the others. Up to 8 cars: friends, computer drivers, or both.
 
 Built with three.js (graphics) and one small Node server using WebSockets (`ws`).
@@ -24,10 +24,32 @@ If port 3000 is busy the server picks the next free one and prints it.
 
 ## How to play
 
-1. Press **Create a race**. Choose the laps and how many computer cars you want (0 to 7).
+1. Pick a car and press **Create a race**. Choose the track, the laps and how many computer cars you want (0 to 7).
+   Everyone can still change their car in the lobby; only the host picks the track.
 2. Friends on the same Wi-Fi scan the QR code, open the link, or type the 4-letter code.
    Each person who joins a full room replaces a computer car.
 3. The host presses **Start race**.
+
+## Cars
+
+| Car | What it is | How it drives |
+|---|---|---|
+| Skipper | 2WD buggy | Good at everything. Lift off in a bend and the tail swings round |
+| Razor | Road racer | Highest top speed, most grip on stone and concrete. Nervous on dirt, hopeless on grass |
+| Rooster | 4WD rally car | Best start, loves dirt, lowest top speed |
+| Boulder | Monster truck | Heavy: shoves others aside and cuts across grass. Slow to turn and to stop |
+
+Each car has its own power, brakes, grip on each surface and weight. Too much throttle spins the wheels,
+braking puts weight on the front so the car turns in harder, and the heavier car wins a shove.
+All of it is in `public/js/cars.js`.
+
+## Tracks
+
+| Track | Surface | Suits |
+|---|---|---|
+| Back Garden | Stone and dirt, one big jump | Any car |
+| Veg Patch | Mostly loose dirt, three jumps, at sunset | Rooster, Skipper |
+| The Workshop | Smooth concrete, indoors, with some sawdust | Razor |
 
 ## Controls
 
@@ -96,36 +118,52 @@ Settings (top-right) has **Auto / Low / Medium / High**.
 - **Medium**: shadows, half the grass blades.
 - **High**: sharper shadows, thick grass, darkened creases and contact points (ambient occlusion), glow on lights.
 
+## Sound
+
+Settings also has a volume slider for **Engines**, **Effects** and **Surroundings**. The speaker button mutes everything.
+Browsers only allow sound after your first tap or key press.
+
+There are no recordings: every sound is worked out in code when the game starts (`public/js/soundbank.js`).
+To listen to them one by one, run `node tools/soundtest.js wav` and open the files in `sounds/`.
+
 ## Files
 
 ```
 server.js               serves the game; rooms, countdown, results, and who gets and hits what
 bots.js                 the computer drivers
 public/js/items.js      power-up rules and numbers (durations, ranges, odds) - balance the game here
+public/js/cars.js       the four cars: speed, grip, weight and so on - balance the cars here
+public/js/maps.js       the three tracks: shape, jumps, dirt stretches
 public/js/physics.js    car handling, jumps, flips and hit effects
-public/js/trackcore.js  track shape, ramps, dirt stretches, crate rows
-public/js/garden.js     the garden, track surface and props
+public/js/trackcore.js  turns a track into numbers: ramps, crate rows, the computer drivers' line
+public/js/trackkit.js   road, kerbs, barriers, start gate, fences and trees, shared by the maps
+public/js/garden.js, vegpatch.js, workshop.js   what stands around each track
 public/js/grass.js      the 3D grass blades that follow the camera
 public/js/assets.js     loads the photo surfaces, the sky photo and the garden objects
 public/js/textures.js   the surfaces still made in code: leaves, house wall, roof, ripples
-public/js/world.js      sky, sun and lights
+public/js/world.js      loads a map; sky, sun and lights
 public/assets/          the photos and models (`@s` = smaller version for phones)
 tools/photos/           scripts that fetch the originals and shrink them
-public/js/car.js        the RC car model
+public/js/car.js        a car in the game: moving wheels, suspension, mud, lights
+public/js/carbodies.js  the four car models (carkit.js has the parts they are built from)
+public/js/soundbank.js  makes every sound
+public/js/audio.js      plays and mixes the sounds (soundworker.js keeps that work off the main thread)
 public/js/itemfx.js     how crates, puddles, darts and rings look
 public/js/main.js       game loop, camera, HUD, lobby and race flow
-public/js/theme.js      sun, sky, haze, exposure and car colours
+public/js/theme.js      sun, sky, haze and exposure of each map, and the car colours
 ```
 
 ## Testing
 
 ```
-node tools/simtest.js    drives laps without graphics: lap times, jumps, flips
+node tools/simtest.js    drives laps with every car on every map: lap times, jumps, flips
 node tools/racetest.js   runs a full race with 7 computer cars and counts every power-up
+node tools/soundtest.js  checks every sound: level, clipping, loops that close cleanly
 node tools/bot.js CODE   joins your room as an extra player that drives but uses no items
 ```
 
 `?auto=1&autostart=1` on the address makes the browser start a race and drive itself.
+Add `&map=0`, `1` or `2` and `&car=0` to `3` to choose the track and the car.
 
 ## Good to know
 

@@ -214,6 +214,15 @@ body.touch #hud-speed { bottom: calc(10px + var(--sb)); }
   #menu .logo, #menu .tag, #menu .msg, #menu .hint { grid-column: 1 / -1; }
   #menu .tag { margin: 2px 0 10px; }
   #menu .or { display: none; }
+  #menu .carfield { grid-column: 2; grid-row: 3 / span 4; margin: 0; }
+  #menu .row { grid-column: 1; margin-top: 6px; }
+  #menu .msg { min-height: 0; }
+  .bars { margin-top: 6px; } .pickname b { font-size: 18px; }
+  .choices { margin-top: 10px; padding-top: 10px; gap: 16px; }
+  #lobby .players { max-height: 112px; }
+  /* Start stays on screen while the rest scrolls */
+  #lobby .gorow .label { letter-spacing: 0; } #lobby .gorow .round { width: 32px; height: 32px; } #lobby .gorow .btn:not(.round) { padding: 0 14px; }
+  #lobby .gorow { flex-wrap: nowrap; gap: 8px; position: sticky; bottom: calc(-12px - var(--sb)); margin: 8px -18px -14px; padding: 8px 18px 10px; background: rgba(17, 42, 25, 0.97); border-radius: 0 0 16px 16px; }
   .logo { font-size: 28px; }
   h2 { font-size: 20px; }
   input, .btn { height: 42px; }

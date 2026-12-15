@@ -61,7 +61,7 @@
       <h1 class="logo"><span>LAWN</span> BOLT</h1>
       <p class="tag">Four RC cars, three tracks. Grab crates, zap your friends.</p>
       <label class="field"><span>Your name</span><input id="name" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Racer"></label>
-      <div class="field"><span>Your car</span><div class="carpick"></div></div>
+      <div class="field carfield"><span>Your car</span><div class="carpick"></div></div>
       <div class="field"><span>Colour</span><div id="colors" class="swatches"></div></div>
       <div class="row">
         <button id="btn-create" class="btn primary">Create a race</button>
@@ -97,7 +97,8 @@
         <div><div class="label">Track</div><div id="maps" class="maps"></div><p id="map-note" class="hint"></p></div>
         <div><div class="label">Your car</div><div class="carpick"></div></div>
       </div>
-      <div class="row between">
+      <p id="lobby-msg" class="msg"></p>
+      <div class="row between gorow">
         <div class="laps"><span class="label">Laps</span>
           <button id="laps-minus" class="btn small round">&minus;</button><b id="laps-n">3</b><button id="laps-plus" class="btn small round">+</button>
         </div>
@@ -109,7 +110,6 @@
           <button id="btn-start" class="btn primary">Start race</button>
         </div>
       </div>
-      <p id="lobby-msg" class="msg"></p>
     </div>
   </div>
 

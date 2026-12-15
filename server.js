@@ -9,8 +9,10 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
-import { track, crates, makeBot, gridBot, botState, tickBot } from './bots.js';
-import { ITEMS, RULES, rollItem, makeDart, stepDart } from './public/js/items.js';
+import { makeBot, gridBot, botState, tickBot } from './bots.js';
+import { RULES, rollItem, makeDart, stepDart, cratePositions } from './public/js/items.js';
+import { carAt, clampCar } from './public/js/cars.js';
+import { clampMap, trackFor } from './public/js/maps.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -143,8 +145,8 @@ function broadcast(room, msg) {
 
 function roomInfo(room) {
   return {
-    t: 'room', bots: room.bots, code: room.code, host: room.hostId, state: room.state, laps: room.laps, pub: PUBLIC_URL,
-    players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, racing: p.racing, bot: !!p.bot })),
+    t: 'room', map: room.map, bots: room.bots, code: room.code, host: room.hostId, state: room.state, laps: room.laps, pub: PUBLIC_URL,
+    players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, car: p.car, racing: p.racing, bot: !!p.bot })),
   };
 }
 
@@ -160,13 +162,14 @@ function clearTimers(room) {
 function startRace(room) {
   clearTimers(room);
   syncBots(room);
-  room.crateUpAt = crates.map(() => 0); room.ents = []; room.nextEid = 1; room.tickAt = 0;
+  room.track = trackFor(room.map); room.crates = cratePositions(room.track);
+  room.crateUpAt = room.crates.map(() => 0); room.ents = []; room.nextEid = 1; room.tickAt = 0;
   room.state = 'countdown';
   room.results = [];
   const grid = [];
-  for (const p of room.players.values()) { p.racing = true; p.finished = false; p.s = null; p.item = null; p.shieldUntil = p.immuneUntil = 0; if (p.bot) gridBot(p, grid.length); grid.push(p.id); }
+  for (const p of room.players.values()) { p.racing = true; p.finished = false; p.s = null; p.item = null; p.shieldUntil = p.immuneUntil = 0; if (p.bot) gridBot(p, grid.length, room.track); grid.push(p.id); }
   broadcast(room, roomInfo(room));
-  broadcast(room, { t: 'countdown', ms: COUNTDOWN_MS, grid, laps: room.laps });
+  broadcast(room, { t: 'countdown', ms: COUNTDOWN_MS, grid, laps: room.laps, map: room.map });
   room.goTimer = setTimeout(() => {
     room.state = 'racing';
     room.startedAt = Date.now();
@@ -234,7 +237,8 @@ function syncBots(room) {
   let have = all().filter(p => p.bot);
   while (have.length > want) { room.players.delete(have.pop().id); }
   while (have.length < want) {
-    const b = makeBot(nextId++, new Set(all().map(p => p.name)), new Set(all().map(p => p.color)));
+    const cars = {}; for (const p of all()) cars[p.car] = (cars[p.car] || 0) + 1;
+    const b = makeBot(nextId++, new Set(all().map(p => p.name)), new Set(all().map(p => p.color)), cars);
     b.room = room; room.players.set(b.id, b); have.push(b);
   }
 }
@@ -262,7 +266,7 @@ const canPlay = (room, p) => room && room.state === 'racing' && p.racing && !p.f
 const standings = room => [...room.players.values()].filter(p => canPlay(room, p)).sort((a, b) => b.s[5] - a.s[5]);
 
 function takeCrate(room, p, i) {
-  const c = crates[i], now = Date.now();
+  const c = room.crates[i], now = Date.now();
   if (!c || p.item || now < room.crateUpAt[i]) return;
   if (Math.hypot(c.x - p.s[0], c.z - p.s[1]) > 18) return;        // nowhere near it
   room.crateUpAt[i] = now + RULES.crateRespawnMs;
@@ -300,7 +304,7 @@ function useItem(room, p) {
     const e = { eid: room.nextEid++, kind: 'grease', owner: p.id, x: x - Math.sin(h) * 4.5, z: z - Math.cos(h) * 4.5, age: 0 };
     room.ents.push(e); Object.assign(msg, { eid: e.eid, x: e.x, z: e.z });
   } else if (item === 'dart') {
-    const e = makeDart(track, room.nextEid++, p.id, x, z);
+    const e = makeDart(room.track, room.nextEid++, p.id, x, z);
     room.ents.push(e); Object.assign(msg, { eid: e.eid, x, z });
   } else if (item === 'bubble') p.shieldUntil = Date.now() + RULES.bubbleMs;
   else if (item === 'turbo' && p.bot) p.sim.apply('turbo');
@@ -324,13 +328,13 @@ function tickRoom(room, now) {
     const dt = TICK_MS / 1000;
     const cars = standings(room).map(p => ({ id: p.id, x: p.s[0], z: p.s[1] }));
     room.ents = room.ents.filter(e => {
-      if (e.kind === 'dart') return stepDart(track, e, dt, cars);
+      if (e.kind === 'dart') return stepDart(room.track, e, dt, cars);
       e.age += TICK_MS; return e.age < RULES.puddleMs;
     });
     const api = {
-      now, startedAt: room.startedAt, laps: room.laps, ents: room.ents,
+      track: room.track, crates: room.crates, now, startedAt: room.startedAt, laps: room.laps, ents: room.ents,
       up: i => now >= room.crateUpAt[i],
-      others: b => racers.filter(p => p !== b && p.s).map(p => ({ id: p.id, x: p.s[0], z: p.s[1], h: p.s[2], v: p.s[3], y: p.s[7] })),
+      others: b => racers.filter(p => p !== b && p.s).map(p => ({ id: p.id, x: p.s[0], z: p.s[1], h: p.s[2], v: p.s[3], y: p.s[7], m: carAt(p.car).spec.mass })),
       takeCrate: (b, i) => takeCrate(room, b, i), use: b => useItem(room, b),
       hit: (b, e) => { if (room.ents.includes(e)) entHit(room, b, e); },
       finish: (b, time, best) => recordFinish(room, b, time, best),
@@ -358,12 +362,13 @@ function onMessage(player, msg) {
       let r = rooms.get(code);
       if (!r) {
         if (rooms.size >= MAX_ROOMS) { send(player.ws, { t: 'error', msg: 'The server is busy right now. Try again in a minute.' }); return; }
-        r = { code, players: new Map(), hostId: player.id, state: 'lobby', laps: 3, bots: 4, results: [], goTimer: null, graceTimer: null, ents: [], crateUpAt: [] };
+        r = { code, players: new Map(), hostId: player.id, state: 'lobby', map: clampMap(msg.map), laps: 3, bots: 4, results: [], goTimer: null, graceTimer: null, ents: [], crateUpAt: [] };
         rooms.set(code, r);
       }
       if (people(r).length >= MAX_PLAYERS) { send(player.ws, { t: 'error', msg: 'That room is full (8 players).' }); return; }
       player.name = cleanName(msg.name);
       player.color = Math.max(0, Math.min(7, num(msg.color) | 0));
+      player.car = clampCar(msg.car);
       player.racing = false; player.finished = false; player.s = null; player.item = null;
       player.room = r;
       r.players.set(player.id, player);
@@ -382,6 +387,12 @@ function onMessage(player, msg) {
     case 'laps':
       if (room && room.hostId === player.id && room.state === 'lobby') {
         room.laps = Math.max(1, Math.min(9, num(msg.laps, 3) | 0));
+        broadcast(room, roomInfo(room));
+      }
+      break;
+    case 'map':
+      if (room && room.hostId === player.id && room.state === 'lobby' && clampMap(msg.map) !== room.map) {
+        room.map = clampMap(msg.map);
         broadcast(room, roomInfo(room));
       }
       break;
@@ -406,7 +417,8 @@ function onMessage(player, msg) {
     }
     case 'look':
       if (room && room.state === 'lobby') {
-        player.color = Math.max(0, Math.min(7, num(msg.color) | 0));
+        if (msg.color !== undefined) player.color = Math.max(0, Math.min(7, num(msg.color) | 0));
+        if (msg.car !== undefined) player.car = clampCar(msg.car);
         if (msg.name !== undefined) player.name = cleanName(msg.name);
         broadcast(room, roomInfo(room));
       }
@@ -432,7 +444,7 @@ function onMessage(player, msg) {
 const wss = new WebSocketServer({ server, maxPayload: 4096 });
 wss.on('connection', ws => {
   if (wss.clients.size > MAX_CLIENTS) { send(ws, { t: 'error', msg: 'The server is full right now.' }); ws.close(); return; }
-  const player = { id: nextId++, ws, room: null, name: 'Racer', color: 0, racing: false, finished: false, s: null, item: null, shieldUntil: 0, immuneUntil: 0, alive: true, msgT: 0, msgN: 0 };
+  const player = { id: nextId++, ws, room: null, name: 'Racer', color: 0, car: 0, racing: false, finished: false, s: null, item: null, shieldUntil: 0, immuneUntil: 0, alive: true, msgT: 0, msgN: 0 };
   ws.on('message', data => {
     // flood guard: ignore anything past the per-second budget, drop the connection if it is far over
     const now = Date.now();

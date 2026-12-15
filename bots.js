@@ -1,26 +1,28 @@
 // Computer-driven racers. They run inside the server with the same physics as the players,
 // pick up crates and use items, so there is always someone to race.
-import { buildTrack, gridSlot, autopilot, nearest } from './public/js/trackcore.js';
+import { gridSlot, autopilot, nearest } from './public/js/trackcore.js';
+import { CARS, carAt } from './public/js/cars.js';
 import { CarSim } from './public/js/physics.js';
-import { RULES, cratePositions, crateAt, touches } from './public/js/items.js';
+import { RULES, crateAt, touches } from './public/js/items.js';
 
-export const track = buildTrack();
-export const crates = cratePositions(track);
 const NAMES = ['Sprocket', 'Biscuit', 'Wobble', 'Nettle', 'Pickle', 'Gizmo', 'Tumble'];
 const STEP = 1 / 60;
 
-export function makeBot(id, taken, colors) {
+// cars: how many of each car are already in the room, so the computer drivers bring a mix
+export function makeBot(id, taken, colors, cars) {
   const name = NAMES.find(n => !taken.has(n)) || 'Bot ' + id;
   const free = [0, 1, 2, 3, 4, 5, 6, 7].filter(c => !colors.has(c));
+  const least = Math.min(...CARS.map((_, i) => cars[i] || 0)), pick = CARS.map((_, i) => i).filter(i => (cars[i] || 0) === least);
   return {
-    id, bot: true, name, color: free.length ? free[Math.floor(Math.random() * free.length)] : id % 8,
+    id, bot: true, car: pick[Math.floor(Math.random() * pick.length)], name, color: free.length ? free[Math.floor(Math.random() * free.length)] : id % 8,
     ws: { readyState: 3, send() {} }, racing: false, finished: false, s: null,
-    sim: new CarSim(track), skill: 0.55 + Math.random() * 0.25,
+    sim: null, skill: 0.55 + Math.random() * 0.25,
   };
 }
 
-export function gridBot(bot, slot) {
+export function gridBot(bot, slot, track) {
   const g = gridSlot(track, slot);
+  bot.sim = new CarSim(track, carAt(bot.car).spec);
   bot.sim.reset(g.x, g.z, g.h);
   Object.assign(bot, { simT: 1, lane: (Math.random() - 0.5) * 6, laneT: 0, lapsDone: 0, lapStart: 0, best: null, useAt: 0, stuckT: 0, startDelay: 0.1 + Math.random() * 0.4 });
 }
@@ -30,9 +32,9 @@ export const botState = b => {
   return [s.x, s.z, s.h, s.vf, s.steer, s.prog, b.simT, s.y, s.pitch, s.roll, s.flags()];
 };
 
-// api: { now, startedAt, laps, up(i), ents, others(bot), takeCrate(bot, i), hit(bot, ent), use(bot), finish(bot, time, best) }
+// api: { track, crates, now, startedAt, laps, up(i), ents, others(bot), takeCrate(bot, i), hit(bot, ent), use(bot), finish(bot, time, best) }
 export function tickBot(bot, dt, api) {
-  const s = bot.sim;
+  const s = bot.sim, { track, crates } = api;
   if (bot.startDelay > 0) { bot.startDelay -= dt; bot.simT += dt * 1000; return; }
   const others = api.others(bot);
   const around = others.map(o => {                                    // distance along the track, + is ahead
@@ -62,7 +64,7 @@ export function tickBot(bot, dt, api) {
     bot.lane = Math.max(-5, Math.min(5, bot.lane));
   }
 
-  const inp = autopilot(track, s.idx, s.x, s.z, s.h, s.vf, bot.finished ? 0.4 : bot.skill, bot.lane);
+  const inp = autopilot(track, s.idx, s.x, s.z, s.h, s.vf, bot.finished ? 0.4 : bot.skill, bot.lane, s.spec.ai);
   if (bot.finished && s.vf > 16) inp.throttle = 0;
   if (s.air) { inp.throttle = 1; inp.brake = 0; inp.steer = 0; }
 

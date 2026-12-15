@@ -2,30 +2,6 @@
 // Coordinates: x/z ground plane in metres. Heading h: forward = (sin h, cos h).
 // "Left" of travel = (cos h, -sin h). Lateral offsets are positive to the left.
 
-// Scale: the cars are RC size, and 1 unit is about 10 cm (a car is ~4 units long).
-export const TRACK_CFG = {
-  halfWidth: 6.5,      // track half width
-  kerbWidth: 0.9,      // brick edging outside the track
-  wallOffset: 11,      // timber barrier distance from the centre line
-  samples: 1000,
-  // Closed loop of control points. The start/finish line is at the first point,
-  // travelling towards the second.
-  points: [
-    [-10, -80], [50, -80], [105, -74], [135, -40], [116, 0], [68, 2], [25, -28],
-    [-20, -28], [-34, 12], [8, 42], [66, 41], [113, 42], [132, 49], [139, 66], [132, 84], [113, 91],
-    [60, 92], [0, 92], [-60, 92], [-112, 88], [-139, 60], [-127, 22], [-136, -18],
-    [-131, -54], [-104, -78], [-60, -80],
-  ],
-  // Plank ramps, in units along the lap. They rise over `len`, then drop away.
-  ramps: [
-    { m: 715, len: 11, h: 2.3, lat: 0, hw: 7.4 },       // the big one, full width
-    { m: 500, len: 9, h: 1.7, lat: 3.4, hw: 2.8 },      // optional, left side only
-  ],
-  // Loose-dirt stretches (everything else is paving)
-  dirt: [[180, 300], [845, 985]],
-  crateRows: [75, 285, 465, 660, 800, 1095],
-};
-
 function catmull(p0, p1, p2, p3, t) {
   // Centripetal Catmull-Rom (Barry-Goldman), avoids overshoot with uneven spacing.
   const d = (a, b) => Math.pow(Math.hypot(b[0] - a[0], b[1] - a[1]), 0.5) || 1e-4;
@@ -40,7 +16,8 @@ function catmull(p0, p1, p2, p3, t) {
   return mix(b1, b2, t1, t2);
 }
 
-export function buildTrack(cfg = TRACK_CFG) {
+// cfg: see maps.js
+export function buildTrack(cfg) {
   const pts = cfg.points, m = pts.length, n = cfg.samples;
   // 1. dense sampling
   const dense = [];
@@ -156,9 +133,10 @@ export function gridSlot(track, slot) {
   return { x: p.x, z: p.z, h: p.h, s };
 }
 
-// Simple centre-line driver used by ?auto=1 and by the test bot.
+// Simple centre-line driver used by the computer cars, ?auto=1 and the test bot.
+// ai says what the car can do: { lat, latDirt, brake } (see cars.js).
 // Returns { steer, throttle, brake } for a car at (x,z,h) with forward speed vf.
-export function autopilot(track, idx, x, z, h, vf, skill = 0.8, laneLat = 0) {
+export function autopilot(track, idx, x, z, h, vf, skill = 0.8, laneLat = 0, ai = { lat: 40, latDirt: 40, brake: 26 }) {
   const look = 7 + Math.abs(vf) * 0.35;
   const tp = trackPoint(track, idx + look / track.spacing, laneLat);
   let want = Math.atan2(tp.x - x, tp.z - z) - h;
@@ -167,13 +145,15 @@ export function autopilot(track, idx, x, z, h, vf, skill = 0.8, laneLat = 0) {
   const steer = Math.max(-1, Math.min(1, want * 2.6));
   // slow for the tightest bend inside the braking zone
   let vTarget = 80;
-  const ahead = Math.round((12 + vf * 1.3) / track.spacing);
+  const zone = Math.max(12 + vf * 1.3, vf * vf / (2 * ai.brake) + 6);
+  const ahead = Math.round(zone / track.spacing);
   for (let o = 0; o < ahead; o += 3) {
-    const c = Math.abs(track.curv[((Math.round(idx) + o) % track.n + track.n) % track.n]);
-    if (c > 1e-4) {
-      const vc = Math.sqrt((40 * skill) / c);
+    const at = ((Math.round(idx) + o) % track.n + track.n) % track.n, c0 = track.curv[at];
+    if (Math.abs(c0) > 1e-4) {
+      const c = Math.abs(c0) / Math.max(0.5, 1 - laneLat * c0);        // the inside lane is a tighter bend
+      const vc = Math.sqrt(((isDirt(track, at) ? ai.latDirt : ai.lat) * skill) / c);
       const dist = o * track.spacing;
-      const v = Math.sqrt(vc * vc + 2 * 26 * dist);   // speed we can still brake from
+      const v = Math.sqrt(vc * vc + 2 * ai.brake * dist);   // speed we can still brake from
       if (v < vTarget) vTarget = v;
     }
   }

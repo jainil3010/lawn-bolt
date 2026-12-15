@@ -84,11 +84,12 @@ const _p = new THREE.Vector3(), clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 export function updateCar(car, pose, dt, far = false) {
   const g = car.group, y = pose.y || 0, flags = pose.flags || 0, R = car.ride, air = !!(flags & 32);
   car.t += dt;
-  g.position.set(pose.x, 0.05, pose.z); g.rotation.y = pose.h;
+  const floor = pose.floor || 0;                                  // height of the road below, where the contact shadow lies
+  g.position.set(pose.x, 0.05 + floor, pose.z); car.blob.rotation.x = -Math.PI / 2 + (air ? 0 : pose.pitch || 0); g.rotation.y = pose.h;
   // turn about the middle of the car, and lift it while it rolls over so it never sinks in
   const roll = pose.roll || 0, lift = Math.abs(Math.sin(roll / 2)) * 1.7 + Math.abs(Math.sin(roll)) * 0.6;
   car.tilt.rotation.set(pose.pitch || 0, 0, roll);
-  car.tilt.position.set(0, 0.9 + y + lift, 0).sub(_p.set(0, 0.9, 0).applyEuler(car.tilt.rotation));
+  car.tilt.position.set(0, 0.9 + y - floor + lift, 0).sub(_p.set(0, 0.9, 0).applyEuler(car.tilt.rotation));
 
   const sn = Math.min(1, Math.abs(pose.v) / 30), loose = pose.offroad || pose.dirt, k = 1 - Math.exp(-9 * dt);
   if (dt > 0) {

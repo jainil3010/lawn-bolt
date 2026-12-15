@@ -6,16 +6,18 @@ import { vnoise } from './worldutil.js';
 // lawn shade at a point, shared with the ground underneath so the two blend together
 export const lawnTone = (x, z) => 0.5 + (vnoise(x * 0.035, z * 0.035) - 0.5) * 0.75 + (vnoise(x * 0.13 + 9, z * 0.13) - 0.5) * 0.3 + (Math.floor((z + 1000) / 16) % 2 ? 0.07 : -0.07);
 
-export function createGrass({ track, rnd, area, holes }) {
+// bare(x, z): true where no grass grows at all
+export function createGrass({ track, rnd, area, holes, bare = null }) {
   const C = track.cfg, { x0, x1, z0, z1 } = area, edge = C.halfWidth + C.kerbWidth, wo = C.wallOffset;
   // ----- height map
-  const W = 1024, H = 720, sx = (x1 - x0) / W, sz = (z1 - z0) / H, near = new Float32Array(W * H).fill(9801), R = 17, step = Math.max(1, Math.floor(0.8 / track.spacing));
+  const W = 1024, H = 720, sx = (x1 - x0) / W, sz = (z1 - z0) / H, near = new Float32Array(W * H).fill(9801), deck = new Uint8Array(W * H), R = 17, step = Math.max(1, Math.floor(0.8 / track.spacing));
   for (let i = 0; i < track.n; i += step) {
     const a0 = Math.max(0, Math.floor((track.px[i] - R - x0) / sx)), a1 = Math.min(W - 1, Math.ceil((track.px[i] + R - x0) / sx));
     const b0 = Math.max(0, Math.floor((track.pz[i] - R - z0) / sz)), b1 = Math.min(H - 1, Math.ceil((track.pz[i] + R - z0) / sz));
     for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) {
       const dx = x0 + (a + 0.5) * sx - track.px[i], dz = z0 + (b + 0.5) * sz - track.pz[i], d = dx * dx + dz * dz, k = b * W + a;
       if (d < near[k]) near[k] = d;
+      if (track.kind[i] && d < (wo + 1.2) * (wo + 1.2)) deck[k] = 1;      // under a bridge or an earth bank
     }
   }
   const data = new Uint8Array(W * H * 4);
@@ -26,6 +28,7 @@ export function createGrass({ track, rnd, area, holes }) {
     else if (d < wo - 0.25) h = 0.42 + (d - edge) * 0.09 + n * 0.34;
     else if (d < wo + 1.05) h = 0;
     else if (d < wo + 4.5) h += (1 - (d - wo - 1.05) / 3.45) * (0.35 + n * 0.4);
+    if (deck[k] || (bare && bare(x, z))) h = 0;
     data[k * 4] = Math.min(255, h * 170); data[k * 4 + 1] = Math.max(0, Math.min(255, lawnTone(x, z) * 255)); data[k * 4 + 3] = 255;
   }
   for (const [hx, hz, r] of holes) {                      // bare spots under pots, rocks and so on

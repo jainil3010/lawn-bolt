@@ -2,13 +2,14 @@
 // helpers for placing scenery round it. garden.js, vegpatch.js and workshop.js use this.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { trackPoint, isDirt } from './trackcore.js';
+import { trackPoint, isDirt, roadY } from './trackcore.js';
 import { canvasTex, sweep, vnoise, plain, scaleUv, plankBox, softLeaf } from './worldutil.js';
 import * as TX from './textures.js';
 import { lawnTone } from './grass.js';
 
 // scene: the group this map is built in. area: the edges of the place, { GX, GZ0, GZ1 }.
-export function makeKit({ scene, track, world, rnd, assets, area }) {
+// avoid(x, z, r): true where nothing may stand (a pond, for instance).
+export function makeKit({ scene, track, world, rnd, assets, area, avoid = () => false }) {
   const { GX, GZ0, GZ1 } = area;
   const C = track.cfg;
   const dummy = new THREE.Object3D(), tmpC = new THREE.Color();
@@ -68,33 +69,67 @@ export function makeKit({ scene, track, world, rnd, assets, area }) {
   // ---------- the track ----------
   // look: materials { road, loose, kerb, wall, peg, deck, side, runoff }, soil (dirty edges on grass), tile sizes, arrow colour
   const buildTrackParts = look => {
-  const onDirt = i => isDirt(track, i);
+  const onDirt = i => isDirt(track, i), kind = i => track.kind[i % track.n];
   const strips = []; for (let k = 0; k < 6; k++) strips.push([[hw - k * hw / 3, 0.05, k / 6], [hw - (k + 1) * hw / 3, 0.05, (k + 1) / 6]]);
   const shade = (g, amt) => {                             // large soft patches, so the pattern never looks copied
     const p = g.attributes.position, c = new Float32Array(p.count * 3);
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), v = 1 + (vnoise(x * 0.06, z * 0.06) - 0.5) * amt + (vnoise(x * 0.25 + 5, z * 0.25) - 0.5) * amt * 0.7; c[i * 3] = v; c[i * 3 + 1] = v * 0.995; c[i * 3 + 2] = v * 0.98; }
     g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g;
   };
-  for (const [mat, keep] of [[look.road, i => !onDirt(i)], [look.loose, onDirt]]) {
+  for (const [mat, keep] of [[look.road, i => !kind(i) && !onDirt(i)], [look.loose, i => !kind(i) && onDirt(i)]]) {
     const m = new THREE.Mesh(shade(sweep(track, strips, 13, keep), look.patchy ?? 0.42), surface(mat, 2)); m.receiveShadow = true; scene.add(m);
+  }
+  const wide = [0, 1, 2, 3, 4, 5].map(k => [[wo + 0.15 - k * (wo + 0.15) / 3, 0.05, k / 6], [wo + 0.15 - (k + 1) * (wo + 0.15) / 3, 0.05, (k + 1) / 6]]);
+  if (track.kind.includes(2)) { const m = new THREE.Mesh(shade(sweep(track, wide.map(s => s.map(([a, y, u]) => [a, y, u * 1.7])), 13, i => kind(i) === 2), look.patchy ?? 0.42), surface(look.loose, 2)); m.receiveShadow = true; scene.add(m); }
+  const raised = track.kind.includes(1);
+  if (raised) {                                           // plank decks on trestles
+    const turn = g => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i), uv.getX(i) * 1.25); return g; };      // planks lie across the road
+    const onDeck = i => kind(i) === 1, deck = new THREE.Mesh(shade(turn(sweep(track, wide, 18, onDeck)), 0.3), surface(look.deck, 2)); deck.receiveShadow = deck.castShadow = true; scene.add(deck);
+    const under = new THREE.Mesh(turn(sweep(track, [[[-wo - WT, -1.3, 0], [wo + WT, -1.3, 1.2]]], 18, onDeck)), look.side); under.receiveShadow = true; scene.add(under);
+    const post = (p, w, y0, y1) => { const b = add(statics, plankBox(w, y1 - y0, w, rnd), look.peg, p.x, (y0 + y1) / 2, p.z); b.rotation.y = p.h; };
+    const across = (m, y, w, h, d, mat = look.peg) => { const p = at(m, 0), b = add(statics, plankBox(w, h, d, rnd), mat, p.x, y, p.z); b.rotation.y = p.h; return b; };
+    for (let m = 0; m < track.length; m += 9.6) {
+      const i = Math.round(m / track.spacing) % track.n, y = track.y[i]; if (!onDeck(i) || y < 1.2 || track.open[i] || track.open[(i + 1) % track.n]) continue;
+      for (const s of [-1, 1]) post(at(m, s * (wo - 0.6)), 0.9, -2, y - 1.2);
+      across(m, y - 1.7, wo * 2 + 1, 0.9, 0.7);
+      if (y > 3) { const L = Math.hypot(wo * 2 - 2, y - 2.4), a = Math.atan2(y - 2.4, wo * 2 - 2); for (const s of [-1, 1]) { const b = across(m, y / 2 - 0.6, L, 0.55, 0.3); b.rotation.order = 'YXZ'; b.rotation.z = s * a; b.position.x += Math.sin(b.rotation.y) * s * 0.35; b.position.z += Math.cos(b.rotation.y) * s * 0.35; } }
+    }
+    // the ends of a deck: a beam across, stout posts on the rails, striped so you see the drop coming
+    const stripes = tex({ map: canvasTex(512, 64, (g, w, h) => { g.fillStyle = '#e9e2d0'; g.fillRect(0, 0, w, h); g.fillStyle = '#c2331f'; for (let x = -1; x < 9; x++) { g.beginPath(); g.moveTo(x * 64, h); g.lineTo(x * 64 + 32, h); g.lineTo(x * 64 + 64, 0); g.lineTo(x * 64 + 32, 0); g.fill(); } g.fillStyle = 'rgba(40,25,10,0.12)'; for (let i = 0; i < 300; i++) g.fillRect(rnd() * w, rnd() * h, 2 + rnd() * 30, 1); }, { repeat: true }) }, { roughness: 0.6 });
+    const flagMat = std(0xd03420, 0.7, { side: THREE.DoubleSide });
+    for (let i = 0; i < track.n; i++) {
+      const j = (i + 1) % track.n, begins = track.open[i] && !track.open[(i + track.n - 1) % track.n], ends = track.open[i] && !track.open[j];
+      for (const [on, k, s] of [[begins, i, 1], [ends, j, -1]]) {
+        if (!on || track.y[k] < 1) continue;
+        const m = k * track.spacing, y = track.y[k]; across(m + s * 0.2, y - 0.75, wo * 2 + WT * 2, 1.5, 0.5);
+        const face = across(m + s * 0.48, y - 0.75, wo * 2 + WT * 2, 1.3, 0.08, stripes); const uv = face.geometry.attributes.uv, pos = face.geometry.attributes.position; for (let v = 0; v < uv.count; v++) uv.setXY(v, pos.getX(v) / 12, pos.getY(v) / 1.3 + 0.5);
+        for (const e of [-1, 1]) { const p = at(m, e * (wo + WT / 2)); const b = add(statics, plankBox(1.15, 2.6, 1.0, rnd), look.peg, p.x, y + 0.45, p.z); b.rotation.y = p.h; }
+      }
+      // a red flag on each side where the road stops
+      if (begins && track.y[i] > 1) for (const e of [-1, 1]) { const p = at(i * track.spacing - 0.6, e * (wo + WT / 2)); add(statics, new THREE.CylinderGeometry(0.1, 0.12, 6.4, 8), white, p.x, track.y[i] + 4.2, p.z); const f = add(statics, new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 2, 0, 2.8, 1, 0], 3)).setAttribute('normal', new THREE.Float32BufferAttribute([0, 0.3, 1, 0, 0.3, 1, 0, 0.3, 1], 3)).setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 0, 1, 1, 0.5], 2)).setIndex([0, 2, 1]), flagMat, p.x, track.y[i] + 5.3, p.z); f.rotation.y = p.h; }
+    }
   }
   if (look.runoff) {                                      // what lies between the edging and the barrier, when it is not grass
     const e = hw + kw, m = new THREE.Mesh(shade(sweep(track, [[[wo + 0.1, 0.02, 0], [e - 0.05, 0.02, 0.3]], [[-e + 0.05, 0.02, 0.7], [-wo - 0.1, 0.02, 1]]], 12), 0.25), surface(look.runoff, 1)); m.receiveShadow = true; scene.add(m);
   }
   const [b0, b1] = look.kerbU || [0.425, 0.507];          // one column of bricks in the photo
-  const kerbs = new THREE.Mesh(shade(sweep(track, [[[hw + kw, 0.14, b0], [hw, 0.075, b1]], [[-hw, 0.075, b0], [-hw - kw, 0.14, b1]], [[hw + kw + 0.02, -0.05, b0], [hw + kw, 0.14, b0 + 0.01]], [[-hw - kw, 0.14, b0 + 0.01], [-hw - kw - 0.02, -0.05, b0]]], look.kerbTile || 10.8), look.kerbU ? 0.15 : 0.4), surface(look.kerb, 3));
+  const kerbs = new THREE.Mesh(shade(sweep(track, [[[hw + kw, 0.14, b0], [hw, 0.075, b1]], [[-hw, 0.075, b0], [-hw - kw, 0.14, b1]], [[hw + kw + 0.02, -0.05, b0], [hw + kw, 0.14, b0 + 0.01]], [[-hw - kw, 0.14, b0 + 0.01], [-hw - kw - 0.02, -0.05, b0]]], look.kerbTile || 10.8, i => !kind(i)), look.kerbU ? 0.15 : 0.4), surface(look.kerb, 3));
   kerbs.receiveShadow = true; scene.add(kerbs);
 
   // rough timber edging with rounded corners, held up by pegs
-  const B = 0.13, wallSegs = s => {
+  const B = 0.13, wallSegs = (s, skirt = null) => {
     const pts = [[0, 0], [0, WH - B], [B, WH], [WT - B, WH], [WT, WH - B], [WT, 0]], out = []; let u = 0;
-    for (let k = 0; k < 5; k++) { const [a, ya] = pts[k], [b, yb] = pts[k + 1], du = Math.hypot(b - a, yb - ya) / 2.6, A = [s * (wo + a), ya, u], Q = [s * (wo + b), yb, u + du]; out.push(s > 0 ? [Q, A] : [A, Q]); u += du; }
+    for (let k = 0; k < 5; k++) { const [a, ya] = pts[k], [b, yb] = pts[k + 1], du = Math.hypot(b - a, yb - ya) / 2.6, A = [s * (wo + a), ya, u], Q = [s * (wo + b), yb, u + du]; if (k === 4) { if (skirt === null) Q[3] = true; else Q[1] = skirt; } out.push(s > 0 ? [Q, A] : [A, Q]); u += du; }
     return out;
   };
-  const walls = new THREE.Mesh(shade(sweep(track, [...wallSegs(1), ...wallSegs(-1)], 10.5), 0.45), surface(look.wall, 0));
-  walls.castShadow = true; walls.receiveShadow = true; scene.add(walls);
+  // on the ground the outside reaches down to the grass; on a deck it covers the edge of the planks
+  for (const [skirt, keep] of raised ? [[null, i => kind(i) !== 1], [-1.4, i => kind(i) === 1]] : [[null, null]]) {
+    const walls = new THREE.Mesh(shade(sweep(track, [...wallSegs(1, skirt), ...wallSegs(-1, skirt)], 10.5, keep), 0.45), surface(look.wall, 0));
+    walls.castShadow = true; walls.receiveShadow = true; scene.add(walls);
+  }
   for (let m = 0; m < track.length; m += 12.4) for (const s of [1, -1]) {
-    const p = at(m, s * (wo + WT + 0.22)), b = add(statics, plankBox(0.5, 1.75, 0.5, rnd), look.peg, p.x, 0.72, p.z);
+    const p = at(m, s * (wo + WT + 0.22)); if (track.open[p.i] || track.open[(p.i + 1) % track.n]) continue;
+    const b = add(statics, plankBox(0.5, 1.75, 0.5, rnd), look.peg, p.x, p.y + 0.72, p.z);
     b.rotation.set((rnd() - 0.5) * 0.06, p.h + (rnd() - 0.5) * 0.1, (rnd() - 0.5) * 0.06);
   }
 
@@ -104,7 +139,7 @@ export function makeKit({ scene, track, world, rnd, assets, area }) {
   const seg = [], al = []; let lats = [];
   for (const s of [1, -1]) lats.push([s * wo, 0.78, s * (wo - 1.5), 0], [s * (wo + WT), 0.78, s * (wo + WT + 1.6), 0], [s * (hw + kw), 0.7, s * (hw + kw + 1.1), 0]);
   for (const [a, oa, b, ob] of lats) { const A = [a, -0.015, 0, oa], Q = [b, -0.015, 1, ob]; if (a > b) { seg.push([A, Q]); al.push([oa, ob]); } else { seg.push([Q, A]); al.push([ob, oa]); } }
-  const sg0 = sweep(track, seg, 10), sc4 = new Float32Array(sg0.attributes.position.count * 4).fill(1), per = (track.n + 1) * 2;
+  const sg0 = sweep(track, seg, 10, i => !kind(i)), sc4 = new Float32Array(sg0.attributes.position.count * 4).fill(1), per = (track.n + 1) * 2;
   for (let i = 0; i < sc4.length / 4; i++) sc4[i * 4 + 3] = al[Math.floor(i / per)][i % 2] * (0.65 + vnoise(i * 0.07, 3) * 0.6);
   sg0.setAttribute('color', new THREE.BufferAttribute(sc4, 4));
   const edgeSoil = new THREE.Mesh(sg0, soil); edgeSoil.receiveShadow = true; scene.add(edgeSoil);
@@ -122,9 +157,9 @@ export function makeKit({ scene, track, world, rnd, assets, area }) {
   for (const r of C.ramps) {
     const top = [], uv = [], uv2 = [], idx = [], edge = [], sv = [], su = [], N = 8;
     for (let k = 0; k <= N; k++) {
-      const t = k / N, y = 0.06 + r.h * t;
+      const t = k / N, base = roadY(track, (r.m + r.len * t) / track.spacing - 1e-6), y = base + 0.06 + r.h * t;
       const L = at(r.m + r.len * t, r.lat + r.hw), Q = at(r.m + r.len * t, r.lat - r.hw);
-      top.push(L.x, y, L.z, Q.x, y, Q.z); uv.push(t * r.len / 18, 0, t * r.len / 18, r.hw / 9); uv2.push(0, t, 1, t); edge.push([L, Q, y]);
+      top.push(L.x, y, L.z, Q.x, y, Q.z); uv.push(t * r.len / 18, 0, t * r.len / 18, r.hw / 9); uv2.push(0, t, 1, t); edge.push([L, Q, y, base]);
       if (k < N) { const a = k * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     }
     const g = new THREE.BufferGeometry();
@@ -133,12 +168,28 @@ export function makeKit({ scene, track, world, rnd, assets, area }) {
     const deck = new THREE.Mesh(g, deckMat); deck.receiveShadow = true; deck.castShadow = true; scene.add(deck);
     const g2 = g.clone(); g2.setAttribute('uv', new THREE.Float32BufferAttribute(uv2, 2));
     const ar = new THREE.Mesh(g2, arrowMat); ar.receiveShadow = true; scene.add(ar);
-    const quad = (a, ya, b, yb) => { sv.push(a.x, 0, a.z, b.x, 0, b.z, b.x, yb, b.z, a.x, 0, a.z, b.x, yb, b.z, a.x, ya, a.z); const l = Math.hypot(a.x - b.x, a.z - b.z) / 10.4, o = (a.x + a.z) / 10.4; su.push(0, o, 0, o + l, yb / 2.6, o + l, 0, o, yb / 2.6, o + l, ya / 2.6, o); };
-    for (let k = 0; k < N; k++) for (const e of [0, 1]) quad(edge[k][e], edge[k][2], edge[k + 1][e], edge[k + 1][2]);
-    quad(edge[N][0], edge[N][2], edge[N][1], edge[N][2]);
+    const quad = (a, ya, b, yb, a0 = 0, b0 = 0) => { sv.push(a.x, a0, a.z, b.x, b0, b.z, b.x, yb, b.z, a.x, a0, a.z, b.x, yb, b.z, a.x, ya, a.z); const l = Math.hypot(a.x - b.x, a.z - b.z) / 10.4, o = (a.x + a.z) / 10.4; su.push(0, o, 0, o + l, yb / 2.6, o + l, 0, o, yb / 2.6, o + l, ya / 2.6, o); };
+    for (let k = 0; k < N; k++) for (const e of [0, 1]) quad(edge[k][e], edge[k][2], edge[k + 1][e], edge[k + 1][2], edge[k][3], edge[k + 1][3]);
+    quad(edge[N][0], edge[N][2], edge[N][1], edge[N][2], edge[N][3], edge[N][3]);
     const sg = new THREE.BufferGeometry();
     sg.setAttribute('position', new THREE.Float32BufferAttribute(sv, 3)); sg.setAttribute('uv', new THREE.Float32BufferAttribute(su, 2)); sg.computeVertexNormals();
     const sides = new THREE.Mesh(sg, look.side); sides.receiveShadow = true; scene.add(sides);
+  }
+
+  // ---------- boost strips: glowing arrows that run the way you should go ----------
+  if (C.pads) {
+    const glow = canvasTex(128, 256, (g, w, h) => {
+      g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.fillStyle = '#0c2a35'; g.fillRect(6, 0, w - 12, h);
+      g.fillStyle = '#35c8ff'; for (const y0 of [0, h / 2]) { g.beginPath(); for (const [x, y] of [[14, 84], [64, 30], [114, 84], [114, 118], [64, 64], [14, 118]]) g.lineTo(x, y0 + y); g.fill(); }
+    }, { repeat: true, aniso: 8 });
+    const padMat = new THREE.MeshStandardMaterial({ color: 0x0b1014, roughness: 0.85, envMapIntensity: 0.15, emissive: 0xffffff, emissiveMap: glow, emissiveIntensity: 3, ...offs(5) });
+    for (const p of C.pads) {
+      const pos = [], uv = [], idx = [], N = 8;
+      for (let k = 0; k <= N; k++) { const m = p.m + p.len * k / N, y = roadY(track, m / track.spacing) + 0.09; for (const s of [1, -1]) { const q = at(m, p.lat + s * p.hw); pos.push(q.x, y, q.z); uv.push((1 - s) / 2, k / N * p.len / 4.5); } if (k < N) { const a = k * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+      scene.add(new THREE.Mesh(g, padMat));
+    }
+    world.ticks.push(time => { glow.offset.y = -(time * 1.6 % 1); });
   }
 
   // ---------- start line, grid and gantry ----------
@@ -254,7 +305,7 @@ export function makeKit({ scene, track, world, rnd, assets, area }) {
   const spot = r => {
     for (let k = 0; k < 900; k++) {
       const x = (rnd() * 2 - 1) * GX, z = GZ0 + rnd() * (GZ1 - GZ0);
-      if (trackDist(x, z) < wo + WT + r || Math.abs(x) > GX - r || z < GZ0 + 12 + r || z > GZ1 - r) continue;
+      if (avoid(x, z, r) || trackDist(x, z) < wo + WT + r || Math.abs(x) > GX - r || z < GZ0 + 12 + r || z > GZ1 - r) continue;
       if (taken.some(o => Math.hypot(o[0] - x, o[1] - z) < o[2] + r)) continue;
       taken.push([x, z, r]); return { x, z };
     }
@@ -263,14 +314,14 @@ export function makeKit({ scene, track, world, rnd, assets, area }) {
   const place = (g, r, hole = 0) => { const p = spot(r); if (!p) return; g.position.set(p.x, 0, p.z); g.rotation.y = rnd() * 6.28; if (hole) holes.push([p.x, p.z, hole]); statics.add(g); };
 
   const beside = (g, m, side, off, r, hole = 0) => {
-    const p = at(m, side * (wo + WT + off)); if (trackDist(p.x, p.z) < wo + WT + r || taken.some(o => Math.hypot(o[0] - p.x, o[1] - p.z) < o[2] + r)) return false;
+    const p = at(m, side * (wo + WT + off)); if (avoid(p.x, p.z, r) || trackDist(p.x, p.z) < wo + WT + r || taken.some(o => Math.hypot(o[0] - p.x, o[1] - p.z) < o[2] + r)) return false;
     g.position.set(p.x, 0, p.z); g.rotation.y = faceTrack(p, side); taken.push([p.x, p.z, r]); if (hole) holes.push([p.x, p.z, hole]); statics.add(g); return true;
   };
   const tryBeside = (g, ms, off, r, hole) => ms.some(m => beside(g, m, 1, off, r, hole) || beside(g, m, -1, off, r, hole));
   const buildCones = () => {
   // cones on the outside of the tight corners
   const coneSpots = []; let lastCone = -100;
-  for (let i = 0; i < track.n; i++) if (Math.abs(track.curv[i]) > 1 / 34 && (i - lastCone) * track.spacing > 4.5) { lastCone = i; coneSpots.push([i, track.curv[i] > 0 ? -1 : 1]); }
+  for (let i = 0; i < track.n; i++) if (Math.abs(track.curv[i]) > 1 / 34 && !track.kind[i] && (i - lastCone) * track.spacing > 4.5) { lastCone = i; coneSpots.push([i, track.curv[i] > 0 ? -1 : 1]); }
   const orange = std(0xcf4a12, 0.55);
   for (const [geo, mat] of [
     [mergeGeometries([new THREE.LatheGeometry([[0.66, 0.1], [0.6, 0.2], [0.14, 2.1], [0.1, 2.16], [0, 2.16]].map(p => new THREE.Vector2(...p)), 24), new THREE.BoxGeometry(1.5, 0.16, 1.5).translate(0, 0.08, 0)].map(g => plain(g))), orange],
@@ -288,12 +339,13 @@ export function makeKit({ scene, track, world, rnd, assets, area }) {
   // ---------- small stuff: daisies, dandelions, pebbles and fallen leaves ----------
   function scatter(count, geo, mat, minD, spread, sMin, sMax, palette, opt = {}) {
     const im = new THREE.InstancedMesh(geo, mat, count);
+    const raisedNear = (x, z) => { for (let i = 0; i < track.n; i += 3) if (track.kind[i] && (track.px[i] - x) ** 2 + (track.pz[i] - z) ** 2 < (wo + 2) ** 2) return true; return false; }, decks = track.kind.some(k => k);
     for (let k = 0; k < count; k++) {
       let x = 0, z = 0, d = 0;
       for (let t = 0; t < 30; t++) {
         if (rnd() < 0.7) { const p = trackPoint(track, rnd() * track.n, (rnd() < 0.5 ? -1 : 1) * (minD + rnd() * spread)); x = p.x; z = p.z; }
         else { x = (rnd() * 2 - 1) * (GX - 2); z = GZ0 + 14 + rnd() * (GZ1 - GZ0 - 16); }
-        d = trackDist(x, z);
+        d = trackDist(x, z); if (t < 29 && (avoid(x, z, 0.5) || (decks && raisedNear(x, z)))) continue;
         if (d > minD - 0.2 && !(d > wo - 0.5 && d < wo + WT + 0.6) && Math.abs(x) < GX - 1 && z < GZ1 - 1) break;
       }
       const s = sMin + rnd() * (sMax - sMin), tilt = opt.tilt || 0;

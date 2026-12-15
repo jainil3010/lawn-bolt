@@ -8,8 +8,9 @@ import { setTextureQuality } from './textures.js';
 import { buildGarden } from './garden.js';
 import { buildVegPatch } from './vegpatch.js';
 import { buildWorkshop } from './workshop.js';
+import { buildPond } from './pond.js';
 
-const BUILD = { garden: buildGarden, vegpatch: buildVegPatch, workshop: buildWorkshop };
+const BUILD = { garden: buildGarden, vegpatch: buildVegPatch, workshop: buildWorkshop, pond: buildPond };
 
 export function createWorld(renderer, assets, mobile = false) {
   const scene = new THREE.Scene(), world = { scene, map: -1, track: null };
@@ -83,7 +84,7 @@ export function createWorld(renderer, assets, mobile = false) {
     sun.target.position.copy(_t);
     sun.position.copy(_t).addScaledVector(sunDir, 210);
     if (world.grass) world.grass.update(time, camera);
-    for (const f of world.bobbers) { f.obj.position.y = f.y + Math.sin(time * 1.6 + f.ph) * 0.18; f.obj.rotation.y += dt * 0.12; }
+    for (const f of world.bobbers) { f.obj.position.y = f.y + Math.sin(time * 1.6 + f.ph) * 0.18; if (!f.still) f.obj.rotation.y += dt * 0.12; }
     for (const f of world.ticks) f(time, dt);
     if (world.water) world.water.offset.set(time * 0.012, time * 0.018);
   };

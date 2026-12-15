@@ -1,6 +1,6 @@
 // What the power-ups look like on the track: crates, puddles, darts, rings and bursts.
 import * as THREE from 'three';
-import { RULES, stepDart, makeDart } from './items.js';
+import { RULES, stepDart, makeDart, floorAt } from './items.js';
 
 // Icons shared by the HUD slot and the touch button
 const ICONS = {
@@ -60,13 +60,13 @@ export class ItemFx {
   up(i, now) { return now >= this.upAt[i]; }
   take(i, until) {
     this.upAt[i] = until;
-    const c = this.crates[i]; this.burst(c.x, 1.4, c.z, [0.5, 0.9, 1], 12, 7);
+    const c = this.crates[i]; this.burst(c.x, c.y + 1.4, c.z, [0.5, 0.9, 1], 12, 7);
   }
 
   addPuddle(m, owner) {
-    const mesh = new THREE.Mesh(this.puddleGeo, this.puddleMat);
-    mesh.position.set(m.x, 0.08, m.z); mesh.rotation.y = m.eid; mesh.receiveShadow = true; this.scene.add(mesh);
-    this.ents.set(m.eid, { eid: m.eid, kind: 'grease', owner, x: m.x, z: m.z, age: 0, mesh });
+    const mesh = new THREE.Mesh(this.puddleGeo, this.puddleMat), y = floorAt(this.track, m.x, m.z);
+    mesh.position.set(m.x, y + 0.08, m.z); mesh.visible = y >= 0; mesh.rotation.y = m.eid; mesh.receiveShadow = true; this.scene.add(mesh);
+    this.ents.set(m.eid, { eid: m.eid, kind: 'grease', owner, x: m.x, y, z: m.z, age: 0, mesh });
   }
 
   addDart(m, owner) {
@@ -80,9 +80,9 @@ export class ItemFx {
 
   remove(eid) { const e = this.ents.get(eid); if (e) { this.scene.remove(e.mesh); this.ents.delete(eid); } }
 
-  ring(x, z, color, radius, life = 0.6) {
+  ring(x, y, z, color, radius, life = 0.6) {
     const mat = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false });
-    const mesh = new THREE.Mesh(this.ringGeo, mat); mesh.position.set(x, 0.7, z); this.scene.add(mesh);
+    const mesh = new THREE.Mesh(this.ringGeo, mat); mesh.position.set(x, y + 0.7, z); this.scene.add(mesh);
     this.rings.push({ mesh, mat, t: 0, life, radius });
   }
 
@@ -98,7 +98,7 @@ export class ItemFx {
   // fixed step, the same movement the server runs
   step(dt, cars) {
     for (const e of [...this.ents.values()]) {
-      if (e.kind === 'dart') { if (!stepDart(this.track, e, dt, cars)) { this.burst(e.x, 1, e.z, [1, 0.9, 0.4], 8, 5); this.remove(e.eid); } }
+      if (e.kind === 'dart') { if (!stepDart(this.track, e, dt, cars)) { this.burst(e.x, e.y + 1, e.z, [1, 0.9, 0.4], 8, 5); this.remove(e.eid); } }
       else { e.age += dt * 1000; if (e.age > RULES.puddleMs) this.remove(e.eid); }
     }
   }
@@ -108,14 +108,14 @@ export class ItemFx {
     this.crates.forEach((c, i) => {
       const up = this.up(i, now);
       this.scale[i] += ((up ? 1 : 0) - this.scale[i]) * (1 - Math.exp(-(up ? 7 : 22) * dt));
-      d.position.set(c.x, 1.55 + Math.sin(time * 2.2 + i) * 0.18, c.z); d.rotation.set(0, time * 1.3 + i * 0.7, 0); d.scale.setScalar(Math.max(0.001, this.scale[i])); d.updateMatrix();
+      d.position.set(c.x, c.y + 1.55 + Math.sin(time * 2.2 + i) * 0.18, c.z); d.rotation.set(0, time * 1.3 + i * 0.7, 0); d.scale.setScalar(Math.max(0.001, this.scale[i])); d.updateMatrix();
       this.crateMesh.setMatrixAt(i, d.matrix);
     });
     this.crateMesh.instanceMatrix.needsUpdate = true;
     for (const e of this.ents.values()) {
       if (e.kind !== 'dart') continue;
-      e.mesh.position.set(e.x, 1.0, e.z); e.mesh.rotation.set(0, e.h, 0); e.mesh.rotateZ(time * 14);
-      if (Math.random() < dt * 55) this.fx.emit(e.x, 1, e.z, 0, 0.4, 0, 0.5, 0.35, 1, 0.85, 0.3, 0.8);
+      e.mesh.position.set(e.x, e.y + 1.0, e.z); e.mesh.rotation.set(0, e.h, 0); e.mesh.rotateZ(time * 14);
+      if (Math.random() < dt * 55) this.fx.emit(e.x, e.y + 1, e.z, 0, 0.4, 0, 0.5, 0.35, 1, 0.85, 0.3, 0.8);
     }
     this.rings = this.rings.filter(r => {
       r.t += dt;

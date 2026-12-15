@@ -176,7 +176,7 @@ export class Mixer {
 
 const load = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } }, save = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 // how loud each one-off sound is when it is your own
-const LOUD = { pickup: 0.28, turbo: 0.55, grease: 0.4, dart: 0.45, jammer: 0.32, pulse: 0.65, bubble: 0.3, block: 0.4, hit: 0.75, warn: 0.1, ready: 0.34, go: 0.42, lap: 0.26, finish: 0.5, tumble: 0.6 };
+const LOUD = { pickup: 0.28, turbo: 0.55, grease: 0.4, dart: 0.45, jammer: 0.32, pulse: 0.65, bubble: 0.3, block: 0.4, hit: 0.75, warn: 0.1, ready: 0.34, go: 0.42, lap: 0.26, finish: 0.5, tumble: 0.6, splash: 0.6, boost: 0.4 };
 
 export class GameAudio {
   constructor(phone = false) {

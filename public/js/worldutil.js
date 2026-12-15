@@ -38,6 +38,7 @@ export function canvasTex(w, h, draw, opts = {}) {
 
 // Sweep flat strips along the centre line. segs: [[latA, yA, uA], [latB, yB, uB]] pairs.
 // keep(i) can leave out some samples, so different stretches get different materials.
+// Strips follow the height of the road and stop at gaps. A 4th value, true, makes that edge's height absolute instead.
 export function sweep(track, segs, vTile, keep = null) {
   const n = track.n;
   const tiles = Math.max(1, Math.round(track.length / vTile));
@@ -47,12 +48,13 @@ export function sweep(track, segs, vTile, keep = null) {
     for (let i = 0; i <= n; i++) {
       const k = i % n;
       const v = (i / n) * tiles;
-      pos.push(track.px[k] + track.nx[k] * A[0], A[1], track.pz[k] + track.nz[k] * A[0]);
-      pos.push(track.px[k] + track.nx[k] * B[0], B[1], track.pz[k] + track.nz[k] * B[0]);
+      const y0 = track.y[k];
+      pos.push(track.px[k] + track.nx[k] * A[0], A[3] === true ? A[1] : A[1] + y0, track.pz[k] + track.nz[k] * A[0]);
+      pos.push(track.px[k] + track.nx[k] * B[0], B[3] === true ? B[1] : B[1] + y0, track.pz[k] + track.nz[k] * B[0]);
       uv.push(A[2], v, B[2], v);
     }
     for (let i = 0; i < n; i++) {
-      if (keep && !keep(i)) continue;
+      if (track.open[i] || (keep && !keep(i))) continue;
       const a = base + i * 2, b = a + 1, a2 = a + 2, b2 = a + 3;
       idx.push(a, b, a2, b, b2, a2);
     }

@@ -1,6 +1,6 @@
 # Lawn Bolt
 
-RC car racing in the browser, on phones and PCs: four cars, three tracks. Pick up battery crates,
+RC car racing in the browser, on phones and PCs: four cars, four tracks. Pick up battery crates,
 get a power-up and use it on the others. Up to 8 cars: friends, computer drivers, or both.
 
 Built with three.js (graphics) and one small Node server using WebSockets (`ws`).
@@ -61,6 +61,9 @@ All of it is in `public/js/cars.js`.
 - Lift off or brake while turning hard to drift.
 - In the air, GAS lifts the nose and BRAKE drops it. Land badly and the car rolls over.
 - Grass is slow and dirt is slippery. Drifting, wheelspin and hard braking leave tyre marks.
+- **Duck Pond** is the long track (a lap takes about a minute): a bridge over the water, a broken jetty with a gap
+  to jump, a high road that just stops, and a row of bumps. Blue arrow strips give you a push. Fall in the water
+  and you are put back with room for another run-up.
 - Go the wrong way and a 5-second countdown starts. Turn round in time, or the car is put back facing the right way.
 
 ## Power-ups
@@ -134,11 +137,11 @@ server.js               serves the game; rooms, countdown, results, and who gets
 bots.js                 the computer drivers
 public/js/items.js      power-up rules and numbers (durations, ranges, odds) - balance the game here
 public/js/cars.js       the four cars: speed, grip, weight and so on - balance the cars here
-public/js/maps.js       the three tracks: shape, jumps, dirt stretches
+public/js/maps.js       the tracks: shape, jumps, dirt stretches
 public/js/physics.js    car handling, jumps, flips and hit effects
 public/js/trackcore.js  turns a track into numbers: ramps, crate rows, the computer drivers' line
 public/js/trackkit.js   road, kerbs, barriers, start gate, fences and trees, shared by the maps
-public/js/garden.js, vegpatch.js, workshop.js   what stands around each track
+public/js/garden.js, vegpatch.js, workshop.js, pond.js   what stands around each track
 public/js/grass.js      the 3D grass blades that follow the camera
 public/js/assets.js     loads the photo surfaces, the sky photo and the garden objects
 public/js/textures.js   the surfaces still made in code: leaves, house wall, roof, ripples
@@ -149,6 +152,7 @@ public/js/car.js        a car in the game: moving wheels, suspension, mud, light
 public/js/carbodies.js  the four car models (carkit.js has the parts they are built from)
 public/js/soundbank.js  makes every sound
 public/js/audio.js      plays and mixes the sounds (soundworker.js keeps that work off the main thread)
+public/js/skids.js      tyre marks
 public/js/itemfx.js     how crates, puddles, darts and rings look
 public/js/main.js       game loop, camera, HUD, lobby and race flow
 public/js/theme.js      sun, sky, haze and exposure of each map, and the car colours
@@ -159,6 +163,7 @@ public/js/theme.js      sun, sky, haze and exposure of each map, and the car col
 ```
 node tools/simtest.js    drives laps with every car on every map: lap times, jumps, flips
 node tools/racetest.js   runs a full race with 7 computer cars and counts every power-up
+node tools/jumptest.js   checks that every car can clear every gap, and what happens when it does not
 node tools/wrongway.js   checks the wrong-way countdown with every car on every track
 node tools/soundtest.js  checks every sound: level, clipping, loops that close cleanly
 node tools/bot.js CODE   joins your room as an extra player that drives but uses no items

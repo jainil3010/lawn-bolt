@@ -78,6 +78,8 @@ export function buildTrack(cfg) {
     track.kind[i] = inside(cfg.decks, m) ? 1 : inside(cfg.mounds, m) ? 2 : 0;      // 1: plank deck, 2: earth. Both are driveable from edge to edge
     track.open[i] = track.gaps.some(g => m > g.a - spacing / 2 && m < g.b - spacing / 2) ? 1 : 0;      // no road between this sample and the next
   }
+  // a ledge, where the road drops to a lower one, is open too
+  for (let i = 0; i < n; i++) if (Math.abs(track.y[(i + 1) % n] - track.y[i]) > 2) track.open[i] = 1;
   return track;
 }
 

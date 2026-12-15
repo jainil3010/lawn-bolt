@@ -6,7 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
-import { nearest, gridSlot, autopilot, trackPoint, isDirt } from './trackcore.js';
+import { nearest, gridSlot, autopilot, trackPoint, isDirt, roadY, gapAt, kindAt } from './trackcore.js';
 import { CarSim } from './physics.js';
 import { CARS, MAX_TOP, carAt, clampCar } from './cars.js';
 import { MAPS, clampMap, trackFor } from './maps.js';
@@ -331,14 +331,14 @@ net.on('use', m => {
   else if (m.item === 'dart') itemFx.addDart(m, m.id);
   else if (m.item === 'bubble') { const o = mine ? me : remotes.get(m.id); if (o) o.shieldUntil = performance.now() + RULES.bubbleMs; }
   else if (m.item === 'turbo') { if (mine) me.sim.apply('turbo'); }
-  else if (p) itemFx.ring(p.x, p.z, ITEMS[m.item].color, m.item === 'pulse' ? RULES.pulseRadius : 9, m.item === 'pulse' ? 0.7 : 0.45);
+  else if (p) itemFx.ring(p.x, p.y || 0, p.z, ITEMS[m.item].color, m.item === 'pulse' ? RULES.pulseRadius : 9, m.item === 'pulse' ? 0.7 : 0.45);
 });
 net.on('hit', m => {
   const p = spotOf(m.id), mine = m.id === G.myId;
   if (m.eid) itemFx.remove(m.eid);
   const o = mine ? me : remotes.get(m.id);
   if (m.blocked && o) o.shieldUntil = 0;
-  if (p) { itemFx.burst(p.x, (p.y || 0) + 1.2, p.z, rgbOf(m.blocked ? 'bubble' : m.item), 22, 10); itemFx.ring(p.x, p.z, ITEMS[m.blocked ? 'bubble' : m.item].color, 6, 0.4); }
+  if (p) { itemFx.burst(p.x, (p.y || 0) + 1.2, p.z, rgbOf(m.blocked ? 'bubble' : m.item), 22, 10); itemFx.ring(p.x, p.y || 0, p.z, ITEMS[m.blocked ? 'bubble' : m.item].color, 6, 0.4); }
   if (mine || p) audio.sfx(m.blocked ? 'block' : 'hit', mine ? null : p);
   if (mine) {
     me.immuneUntil = performance.now() + (m.blocked ? 600 : RULES.immuneMs);
@@ -644,19 +644,21 @@ $('quality').addEventListener('click', e => {
 });
 
 // ---------- camera ----------
-const cam = { heading: 0, y: 0, snap: true, offset: 0 };
+const cam = { heading: 0, y: 0, floor: 0, snap: true, offset: 0 };
 const _v = new THREE.Vector3();
 const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
 
 function chaseCamera(p, dt, time) {
   if (cam.offset) { cam.offset = 0; camera.clearViewOffset(); }
-  if (cam.snap) { cam.heading = p.h; cam.y = p.y || 0; cam.snap = false; }
+  // the camera follows the road, not the car: over a gap it stays at deck height and looks down
+  const floor = p.road || 0, hop = (p.y || 0) - floor;
+  if (cam.snap) { cam.heading = p.h; cam.y = hop; cam.floor = floor; cam.snap = false; }
   // while spinning out, look along the direction of travel instead of whirling round with the car
   if (!(p.flags & 16)) cam.heading += angDiff(p.h, cam.heading) * (1 - Math.exp(-5 * dt));
-  cam.y += ((p.y || 0) - cam.y) * (1 - Math.exp(-7 * dt));
+  cam.y += (hop - cam.y) * (1 - Math.exp(-7 * dt)); cam.floor += (floor - cam.floor) * (1 - Math.exp(-9 * dt));
   const sn = Math.min(1, Math.abs(p.v) / 40), tall = p.tall || 0;
   const portrait = camera.aspect < 1;
-  const dist = (portrait ? 11 : 8.2) + sn * 1.6 + tall * 1.6, height = cam.y * 0.8 + (portrait ? 4.6 : 3.7) + sn * 0.2 + tall;
+  const dist = (portrait ? 11 : 8.2) + sn * 1.6 + tall * 1.6, height = cam.floor + Math.max(0, cam.y) * 0.8 + (portrait ? 4.6 : 3.7) + sn * 0.2 + tall;
   const sx = Math.sin(cam.heading), cz = Math.cos(cam.heading);
   camera.position.set(p.x - sx * dist, height, p.z - cz * dist);
   // a little shake at speed and on the grass
@@ -664,7 +666,7 @@ function chaseCamera(p, dt, time) {
   const shake = sn * sn * 0.02 + (p.offroad ? (track.map.ground.off === 'carpet' ? 0.02 : 0.08) * sn : p.dirt ? 0.035 * sn : 0) + me.shake * 0.28;
   camera.position.x += Math.sin(time * 47) * shake; camera.position.y += Math.sin(time * 61) * shake;
   const lh = p.flags & 16 ? cam.heading : p.h;
-  _v.set(p.x + Math.sin(lh) * 5, 1.5 + cam.y * 0.9 + tall * 0.7, p.z + Math.cos(lh) * 5);
+  _v.set(p.x + Math.sin(lh) * 5, 1.5 + cam.floor + cam.y * 0.9 + tall * 0.7, p.z + Math.cos(lh) * 5);
   camera.lookAt(_v);
   const fov = (portrait ? 74 : 58) + sn * 14 + (p.flags & 1 ? 12 : 0);
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * (1 - Math.exp(-4 * dt)); camera.updateProjectionMatrix(); }
@@ -734,7 +736,7 @@ function sampleRemote(r, now) {
   c.x = a.x + (d.x - a.x) * k; c.z = a.z + (d.z - a.z) * k;
   c.h = a.h + angDiff(d.h, a.h) * k;
   c.v = a.v + (d.v - a.v) * k; c.steer = a.steer + (d.steer - a.steer) * k; c.prog = a.prog + (d.prog - a.prog) * k;
-  c.y = Math.max(0, a.y + (d.y - a.y) * k); c.pitch = a.pitch + (d.pitch - a.pitch) * k; c.roll = a.roll + angDiff(d.roll, a.roll) * Math.min(1, k); c.flags = d.flags;
+  c.y = Math.max(-1.3, a.y + (d.y - a.y) * k); c.pitch = a.pitch + (d.pitch - a.pitch) * k; c.roll = a.roll + angDiff(d.roll, a.roll) * Math.min(1, k); c.flags = d.flags;
   c.braking = (d.v - a.v) / span * 1000 < -7;
 }
 
@@ -764,13 +766,16 @@ function stepLocal(now) {
     inp = G.auto ? autopilot(track, sim.idx, sim.x, sim.z, sim.h, sim.vf, 0.8, G.autoLane || 0, sim.spec.ai) : input.get();
   } else if (G.state === 'finished' || (G.state === 'results' && me.inRace)) {
     inp = autopilot(track, sim.idx, sim.x, sim.z, sim.h, sim.vf, 0.5, 0, sim.spec.ai);      // cool-down lap
-    if (sim.vf > 16) inp.throttle = 0;
+    if (sim.vf > 16 && !inp.jump) inp.throttle = 0;
   }
   me.braking = inp.brake > 0 && sim.vf > 1; me.throttle = inp.throttle;
   const others = [];
   for (const r of remotes.values()) if (r.racing && r.buf.length) others.push(r.cur);
   const wasAir = sim.air, wasBump = sim.bump + sim.wallHit, wasFlip = sim.flipT, spawns = sim.respawns;
+  const wasWet = sim.wetT > 0, pushes = sim.pushes;
   sim.step(STEP, inp, others);
+  if (!wasWet && sim.wetT > 0) { splash(sim.x, sim.z); audio.sfx('splash'); me.shake = 0.6; if (G.state === 'racing') toast('Splash! Hit the jump faster'); }
+  if (sim.pushes !== pushes) audio.sfx('boost');
   if (sim.respawns !== spawns) { cam.snap = true; if (G.state === 'racing') toast('Back on track'); }
   if (!wasFlip && sim.flipT > 0) audio.sfx('tumble');
   if (wasAir && !sim.air) { audio.land(sim.knock); me.shake = Math.max(me.shake, 0.35); }
@@ -836,6 +841,12 @@ function updateHud(now, dt) {
 
 // ---------- main loop ----------
 let itemAcc = 0;
+const overGap = s => !!gapAt(track, s);
+// a car falls in the water
+function splash(x, z) {
+  itemFx.ring(x, -0.5, z, '#dff2f4', 8, 0.9); itemFx.ring(x, -0.5, z, '#dff2f4', 4.5, 0.6);
+  for (let k = 0; k < 46; k++) { const a = Math.random() * 6.283, v = 2 + Math.random() * 6; fx.emit(x + Math.cos(a) * 1.5, 0.4, z + Math.sin(a) * 1.5, Math.cos(a) * v, 5 + Math.random() * 9, Math.sin(a) * v, 0.35 + Math.random() * 0.7, 0.7 + Math.random() * 0.5, 0.86, 0.94, 0.96, 0.55); }
+}
 const DUST = { dirt: [0.62, 0.46, 0.3], sawdust: [0.82, 0.66, 0.42], grass: [0.5, 0.55, 0.3], carpet: null };
 let last = performance.now(), fpsT = 0, fpsN = 0, fpsHold = 5;
 const focus = new THREE.Vector3(), look = new THREE.Vector3(), heard = [];
@@ -876,6 +887,7 @@ function frameBody(now) {
   pose.h = sim.ph + angDiff(sim.h, sim.ph) * k;
   pose.y = sim.py + (sim.y - sim.py) * k; pose.pitch = sim.pitch; pose.roll = sim.roll; pose.flags = simulate ? sim.flags() : 0; pose.dirt = sim.dirt;
   me.car.shield = now < me.shieldUntil;
+  pose.road = roadY(track, sim.idx); pose.floor = overGap(sim.idx) ? pose.y : pose.road; pose.planks = sim.planks;
   pose.v = simulate ? sim.vf : 0; pose.steer = sim.steer; pose.braking = me.braking; pose.offroad = sim.offroad; pose.spin = simulate ? sim.wheelspin : 0; pose.tall = G.car === 3 ? 1 : 0;
   if (me.car.group.visible) updateCar(me.car, pose, dt);
 
@@ -889,21 +901,22 @@ function frameBody(now) {
     r.car.shield = now < r.shieldUntil;
     if (vis) {
       const on = r.racing ? nearest(track, r.cur.x, r.cur.z, r.cur.prog * track.n, 30) : null;
-      r.cur.offroad = !!on && Math.abs(on.lat) > track.cfg.halfWidth + track.cfg.kerbWidth + 0.3; r.cur.dirt = !!on && !r.cur.offroad && isDirt(track, on.i); r.cur.tall = r.type === 3 ? 1 : 0;
+      r.cur.planks = !!on && kindAt(track, on.s) === 1; r.cur.road = on ? roadY(track, on.s) : 0; r.cur.floor = on && overGap(on.s) ? r.cur.y : r.cur.road; r.cur.offroad = !!on && !kindAt(track, on.s) && Math.abs(on.lat) > track.cfg.halfWidth + track.cfg.kerbWidth + 0.3; r.cur.dirt = !!on && !r.cur.offroad && isDirt(track, on.i); r.cur.tall = r.type === 3 ? 1 : 0;
+      if (r.racing && (r.cur.flags & 64) && !r.wasWet) { splash(r.cur.x, r.cur.z); audio.sfx('splash', r.cur); } r.wasWet = !!(r.cur.flags & 64);
       updateCar(r.car, r.cur, dt, dCam > (tier === 'low' ? 18 : 42));
       if (r.racing && (!leader || r.cur.prog > leader.cur.prog)) leader = r;
       if (r.car.tag) {
         // keep name tags a readable, steady size on screen
         const kTag = Math.max(0.5, Math.min(3.2, dCam / 15));
         r.car.tag.scale.set(4.4 * kTag, 1.1 * kTag, 1);
-        r.car.tag.position.y = r.car.tagY + kTag * 0.4 + (r.cur.y || 0);
+        r.car.tag.position.y = r.car.tagY + kTag * 0.4 + (r.cur.y || 0) - (r.cur.floor || 0);
         r.car.tag.visible = dCam > 7.5 && dCam < 260;
       }
     }
   }
 
   // tyre marks. How far a remote car slides is worked out from the way it moves against the way it points
-  const groundOf = p => track.map.ground[p.offroad ? 'off' : p.dirt ? 'loose' : 'road'];
+  const groundOf = p => track.map.ground[p.planks ? 'deck' : p.offroad ? 'off' : p.dirt ? 'loose' : 'road'];
   if (simulate) skids.track(me.car, pose, sim.vl, groundOf(pose), time);
   for (const r of remotes.values()) if (r.racing && r.buf.length && dt > 0) {
     const c = r.cur, vx = (c.x - (r.lx ?? c.x)) / dt, vz = (c.z - (r.lz ?? c.z)) / dt, side = vx * Math.cos(c.h) - vz * Math.sin(c.h);
@@ -920,12 +933,12 @@ function frameBody(now) {
       if (f & 32 || Math.hypot(p.x - camera.position.x, p.z - camera.position.z) > 70) return;
       const dusty = ((off && turf) || dirt) && sp > 7, smoky = !dusty && (Math.abs(vl) > 4.5 || f & 16 || p.spin > 0.4) && (sp > 6 || p.spin > 0.4);
       const side = Math.random() < 0.5 ? 1.3 : -1.3, s = Math.sin(p.h), c = Math.cos(p.h);
-      const bx = p.x - s * 1.7 + c * side, bz = p.z - c * 1.7 - s * side;
-      if (dusty && Math.random() < dt * 34) { const g = off ? turf : dust; fx.emit(bx, 0.35, bz, s * sp * 0.15, 1.3, c * sp * 0.15, 0.7, 0.7, ...g, 0.34); }
-      else if (smoky && Math.random() < dt * 34) fx.emit(bx, 0.25, bz, s * sp * 0.1, 0.7, c * sp * 0.1, 0.5, 0.5, 0.93, 0.93, 0.93, 0.2);
-      if (f & 2 && Math.random() < dt * 40) fx.emit(p.x + (Math.random() - 0.5) * 2, 1.2 + Math.random(), p.z + (Math.random() - 0.5) * 2, 0, 3, 0, 0.3, 0.25, 1, 0.9, 0.3, 1);
-      if (f & 4 && Math.random() < dt * 26) fx.emit(p.x - s, 3.2, p.z - c, (Math.random() - 0.5) * 4, 1, (Math.random() - 0.5) * 4, 0.28, 0.3, 1, 0.3, 0.6, 1);
-      if (f & 8 && Math.random() < dt * 26) fx.emit(p.x + (Math.random() - 0.5) * 3, 0.4, p.z + (Math.random() - 0.5) * 3, 0, 2, 0, 0.35, 0.4, 0.65, 0.45, 1, 0.8);
+      const py = p.y || 0, bx = p.x - s * 1.7 + c * side, bz = p.z - c * 1.7 - s * side;
+      if (dusty && Math.random() < dt * 34) { const g = off ? turf : dust; fx.emit(bx, py + 0.35, bz, s * sp * 0.15, 1.3, c * sp * 0.15, 0.7, 0.7, ...g, 0.34); }
+      else if (smoky && Math.random() < dt * 34) fx.emit(bx, py + 0.25, bz, s * sp * 0.1, 0.7, c * sp * 0.1, 0.5, 0.5, 0.93, 0.93, 0.93, 0.2);
+      if (f & 2 && Math.random() < dt * 40) fx.emit(p.x + (Math.random() - 0.5) * 2, py + 1.2 + Math.random(), p.z + (Math.random() - 0.5) * 2, 0, 3, 0, 0.3, 0.25, 1, 0.9, 0.3, 1);
+      if (f & 4 && Math.random() < dt * 26) fx.emit(p.x - s, py + 3.2, p.z - c, (Math.random() - 0.5) * 4, 1, (Math.random() - 0.5) * 4, 0.28, 0.3, 1, 0.3, 0.6, 1);
+      if (f & 8 && Math.random() < dt * 26) fx.emit(p.x + (Math.random() - 0.5) * 3, py + 0.4, p.z + (Math.random() - 0.5) * 3, 0, 2, 0, 0.35, 0.4, 0.65, 0.45, 1, 0.8);
     };
     if (simulate) puff(pose, sim.vl, sim.offroad, sim.dirt);
     for (const r of remotes.values()) if (r.racing && r.buf.length) puff(r.cur, r.slip || 0, r.cur.offroad, r.cur.dirt);
@@ -942,8 +955,8 @@ function frameBody(now) {
 
   // camera
   if (s === 'menu' || s === 'lobby') { showcaseCamera(time); focus.set(camera.position.x * 0.3 + pose.x * 0.7, 0, camera.position.z * 0.3 + pose.z * 0.7); }
-  else if (me.inRace) { chaseCamera(pose, dt, time); focus.set(pose.x + Math.sin(pose.h) * 18, 0, pose.z + Math.cos(pose.h) * 18); }
-  else if (leader) { chaseCamera(leader.cur, dt, time); focus.set(leader.cur.x, 0, leader.cur.z); }
+  else if (me.inRace) { chaseCamera(pose, dt, time); focus.set(pose.x + Math.sin(pose.h) * 18, pose.floor, pose.z + Math.cos(pose.h) * 18); }
+  else if (leader) { chaseCamera(leader.cur, dt, time); focus.set(leader.cur.x, leader.cur.floor || 0, leader.cur.z); }
   else { showcaseCamera(time); focus.set(camera.position.x, 0, camera.position.z); }
 
   world.update(dt, time, focus, camera);

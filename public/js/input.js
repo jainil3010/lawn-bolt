@@ -7,12 +7,18 @@ export class Input {
     this.touchRoot = touchRoot;
     this.usedTouch = false;
     this.onTouchDetected = null;
+    this.onItem = null;            // use the power-up (fires once per press)
+    this.onReset = null;
 
     const map = {
       ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
       ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake', Space: 'brake',
     };
     window.addEventListener('keydown', e => {
+      if (e.target.tagName !== 'INPUT' && !e.repeat) {
+        if (e.code === 'KeyE' || e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'Enter') { if (this.onItem) this.onItem(); }
+        else if (e.code === 'KeyR' && !e.ctrlKey && !e.metaKey && this.onReset) this.onReset();
+      }
       const k = map[e.code];
       if (!k || e.target.tagName === 'INPUT') return;
       this.keys.add(k); e.preventDefault();
@@ -29,14 +35,15 @@ export class Input {
       const b = e.target.closest('[data-key]');
       if (!b) return;
       e.preventDefault();
+      if (b.dataset.key === 'item') { if (this.onItem) this.onItem(); }
       this.pointers.set(e.pointerId, b.dataset.key);
       this.paint();
     });
     window.addEventListener('pointermove', e => {
-      if (!this.pointers.has(e.pointerId)) return;
+      if (!this.pointers.has(e.pointerId) || this.pointers.get(e.pointerId) === 'item') return;
       // sliding a thumb between the two steer buttons (or the two pedals) switches key
       const k = keyAt(e.clientX, e.clientY);
-      if (k && k !== this.pointers.get(e.pointerId)) { this.pointers.set(e.pointerId, k); this.paint(); }
+      if (k && k !== 'item' && k !== this.pointers.get(e.pointerId)) { this.pointers.set(e.pointerId, k); this.paint(); }
     });
     const up = e => { if (this.pointers.delete(e.pointerId)) this.paint(); };
     window.addEventListener('pointerup', up);

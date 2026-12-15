@@ -1,7 +1,7 @@
 {
-  "name": "sunfall-circuit",
+  "name": "lawn-bolt",
   "version": "1.0.0",
-  "description": "Sunfall Circuit - an original multiplayer 3D racing game for phones and PCs (three.js + WebSockets)",
+  "description": "Lawn Bolt - an original multiplayer RC car racing game with power-ups (three.js + WebSockets)",
   "private": true,
   "type": "module",
   "scripts": {

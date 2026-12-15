@@ -2,18 +2,28 @@
 // Coordinates: x/z ground plane in metres. Heading h: forward = (sin h, cos h).
 // "Left" of travel = (cos h, -sin h). Lateral offsets are positive to the left.
 
+// Scale: the cars are RC size, and 1 unit is about 10 cm (a car is ~4 units long).
 export const TRACK_CFG = {
-  halfWidth: 7,        // tarmac half width
-  kerbWidth: 1.0,      // kerb strip outside the tarmac
-  wallOffset: 12.5,    // barrier distance from the centre line
+  halfWidth: 6.5,      // track half width
+  kerbWidth: 0.9,      // brick edging outside the track
+  wallOffset: 11,      // timber barrier distance from the centre line
   samples: 1000,
   // Closed loop of control points. The start/finish line is at the first point,
   // travelling towards the second.
   points: [
-    [-60, 0], [40, 0], [150, 0], [240, 20], [290, 90], [270, 170], [200, 200],
-    [120, 170], [60, 110], [-10, 100], [-70, 150], [-60, 230], [-140, 270],
-    [-240, 240], [-290, 160], [-270, 70], [-230, 20], [-160, 0],
+    [-10, -80], [50, -80], [105, -74], [135, -40], [116, 0], [68, 2], [25, -28],
+    [-20, -28], [-34, 12], [8, 42], [66, 41], [113, 42], [132, 49], [139, 66], [132, 84], [113, 91],
+    [60, 92], [0, 92], [-60, 92], [-112, 88], [-139, 60], [-127, 22], [-136, -18],
+    [-131, -54], [-104, -78], [-60, -80],
   ],
+  // Plank ramps, in units along the lap. They rise over `len`, then drop away.
+  ramps: [
+    { m: 715, len: 11, h: 2.3, lat: 0, hw: 7.4 },       // the big one, full width
+    { m: 500, len: 9, h: 1.7, lat: 3.4, hw: 2.8 },      // optional, left side only
+  ],
+  // Loose-dirt stretches (everything else is paving)
+  dirt: [[180, 300], [845, 985]],
+  crateRows: [75, 285, 465, 660, 800, 1095],
 };
 
 function catmull(p0, p1, p2, p3, t) {
@@ -82,6 +92,24 @@ export function buildTrack(cfg = TRACK_CFG) {
   return { n, px, pz, tx, tz, nx, nz, heading, curv, length, spacing, cfg };
 }
 
+const wrapM = (track, m) => ((m % track.length) + track.length) % track.length;
+
+// Height of the driving surface at sample s and lateral offset (0 except on ramps).
+export function groundAt(track, s, lat) {
+  const m = wrapM(track, s * track.spacing);
+  for (const r of track.cfg.ramps) {
+    const t = (m - r.m) / r.len;
+    if (t >= 0 && t <= 1 && Math.abs(lat - r.lat) <= r.hw) return r.h * t;
+  }
+  return 0;
+}
+
+export function isDirt(track, s) {
+  const m = wrapM(track, s * track.spacing);
+  for (const [a, b] of track.cfg.dirt) if (m >= a && m <= b) return true;
+  return false;
+}
+
 // Nearest centre-line sample. With a hint, only a window around it is searched
 // (cheap, and it stops progress jumping across to another part of the circuit).
 export function nearest(track, x, z, hint = -1, win = 30) {
@@ -130,19 +158,19 @@ export function gridSlot(track, slot) {
 // Simple centre-line driver used by ?auto=1 and by the test bot.
 // Returns { steer, throttle, brake } for a car at (x,z,h) with forward speed vf.
 export function autopilot(track, idx, x, z, h, vf, skill = 0.8, laneLat = 0) {
-  const look = 9 + Math.abs(vf) * 0.45;
+  const look = 7 + Math.abs(vf) * 0.35;
   const tp = trackPoint(track, idx + look / track.spacing, laneLat);
   let want = Math.atan2(tp.x - x, tp.z - z) - h;
   while (want > Math.PI) want -= 2 * Math.PI;
   while (want < -Math.PI) want += 2 * Math.PI;
   const steer = Math.max(-1, Math.min(1, want * 2.6));
   // slow for the tightest bend inside the braking zone
-  let vTarget = 70;
-  const ahead = Math.round((20 + vf * 1.9) / track.spacing);
+  let vTarget = 80;
+  const ahead = Math.round((12 + vf * 1.3) / track.spacing);
   for (let o = 0; o < ahead; o += 3) {
     const c = Math.abs(track.curv[((Math.round(idx) + o) % track.n + track.n) % track.n]);
     if (c > 1e-4) {
-      const vc = Math.sqrt((30 * skill) / c);
+      const vc = Math.sqrt((40 * skill) / c);
       const dist = o * track.spacing;
       const v = Math.sqrt(vc * vc + 2 * 26 * dist);   // speed we can still brake from
       if (v < vTarget) vTarget = v;

@@ -68,6 +68,6 @@ timer = setInterval(() => {
     }
   }
   if (state !== 'lobby' && ws.readyState === 1) {
-    ws.send(JSON.stringify({ t: 's', d: [+sim.x.toFixed(2), +sim.z.toFixed(2), +sim.h.toFixed(3), +sim.vf.toFixed(2), +sim.steer.toFixed(2), +sim.prog.toFixed(5), Math.round(simT)] }));
+    ws.send(JSON.stringify({ t: 's', d: [+sim.x.toFixed(2), +sim.z.toFixed(2), +sim.h.toFixed(3), +sim.vf.toFixed(2), +sim.steer.toFixed(2), +sim.prog.toFixed(5), Math.round(simT), +sim.y.toFixed(2), +sim.pitch.toFixed(2), +sim.roll.toFixed(2), sim.flags()] }));
   }
 }, 50);

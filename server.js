@@ -1,4 +1,4 @@
-// Sunfall Circuit - game server.
+// Lawn Bolt - game server.
 // One Node process: serves the game files over HTTP and runs the race rooms over
 // WebSockets on the same port. Start with:  npm start
 import http from 'node:http';
@@ -9,6 +9,8 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
+import { track, crates, makeBot, gridBot, botState, tickBot } from './bots.js';
+import { ITEMS, RULES, rollItem, makeDart, stepDart } from './public/js/items.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -17,6 +19,8 @@ const BASE_PORT = Number(process.env.PORT) || 3000;
 const MAX_PLAYERS = 8;
 const COUNTDOWN_MS = 4000;
 const FINISH_GRACE_MS = 60000;   // after the first finisher, the rest get this long
+const BOTS_GRACE_MS = 12000;     // once every person has finished, the computer drivers get this long
+const TICK_MS = 50;
 // limits that matter once the game is reachable from the internet
 const MAX_ROOMS = 50;
 const MAX_CLIENTS = 200;
@@ -134,8 +138,8 @@ function broadcast(room, msg) {
 
 function roomInfo(room) {
   return {
-    t: 'room', code: room.code, host: room.hostId, state: room.state, laps: room.laps, pub: PUBLIC_URL,
-    players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, racing: p.racing })),
+    t: 'room', bots: room.bots, code: room.code, host: room.hostId, state: room.state, laps: room.laps, pub: PUBLIC_URL,
+    players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, racing: p.racing, bot: !!p.bot })),
   };
 }
 
@@ -150,10 +154,12 @@ function clearTimers(room) {
 
 function startRace(room) {
   clearTimers(room);
+  syncBots(room);
+  room.crateUpAt = crates.map(() => 0); room.ents = []; room.nextEid = 1; room.tickAt = 0;
   room.state = 'countdown';
   room.results = [];
   const grid = [];
-  for (const p of room.players.values()) { p.racing = true; p.finished = false; p.s = null; grid.push(p.id); }
+  for (const p of room.players.values()) { p.racing = true; p.finished = false; p.s = null; p.item = null; p.shieldUntil = p.immuneUntil = 0; if (p.bot) gridBot(p, grid.length); grid.push(p.id); }
   broadcast(room, roomInfo(room));
   broadcast(room, { t: 'countdown', ms: COUNTDOWN_MS, grid, laps: room.laps });
   room.goTimer = setTimeout(() => {
@@ -181,14 +187,19 @@ function endRace(room) {
 function checkAllFinished(room) {
   if (room.state !== 'racing') return;
   const racers = [...room.players.values()].filter(p => p.racing);
-  if (racers.length === 0 || racers.every(p => p.finished)) endRace(room);
+  if (racers.length === 0 || racers.every(p => p.finished)) { endRace(room); return; }
+  if (racers.every(p => p.finished || p.bot)) {                  // only computer drivers left out there
+    clearTimeout(room.graceTimer);
+    room.graceTimer = setTimeout(() => endRace(room), BOTS_GRACE_MS);
+  }
 }
 
 function toLobby(room) {
   clearTimers(room);
   room.state = 'lobby';
   room.results = [];
-  for (const p of room.players.values()) { p.racing = false; p.finished = false; p.s = null; }
+  for (const p of room.players.values()) { p.racing = false; p.finished = false; p.s = null; p.item = null; }
+  syncBots(room);
   broadcast(room, roomInfo(room));
 }
 
@@ -197,14 +208,140 @@ function leave(player) {
   if (!room) return;
   player.room = null;
   room.players.delete(player.id);
-  if (room.players.size === 0) { clearTimers(room); rooms.delete(room.code); return; }
-  if (room.hostId === player.id) room.hostId = room.players.keys().next().value;
+  if (people(room).length === 0) { clearTimers(room); rooms.delete(room.code); return; }
+  if (room.hostId === player.id) room.hostId = people(room)[0].id;
+  if (room.state === 'lobby') syncBots(room);
   broadcast(room, roomInfo(room));
   checkAllFinished(room);
 }
 
 const cleanName = n => String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 14) || 'Racer';
 const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
+
+// ---------- computer drivers ----------
+const people = room => [...room.players.values()].filter(p => !p.bot);
+
+// Keep the number of computer drivers at what the host asked for, leaving room for people.
+function syncBots(room) {
+  const all = () => [...room.players.values()];
+  const want = Math.min(room.bots, MAX_PLAYERS - people(room).length);
+  let have = all().filter(p => p.bot);
+  while (have.length > want) { room.players.delete(have.pop().id); }
+  if (room.state !== 'lobby' && room.state !== 'results') return;      // new ones wait for the next race
+  while (have.length < want) {
+    const b = makeBot(nextId++, new Set(all().map(p => p.name)), new Set(all().map(p => p.color)));
+    b.room = room; room.players.set(b.id, b); have.push(b);
+  }
+}
+
+function relay(room, player) {
+  const data = JSON.stringify({ t: 'snap', s: [[player.id, ...player.s]] });
+  for (const p of room.players.values()) if (p !== player && p.ws.readyState === 1) p.ws.send(data);
+}
+
+function recordFinish(room, player, time, best) {
+  player.finished = true; player.item = null;
+  const ms = v => Math.max(0, Math.min(3600000, v | 0));
+  room.results.push({ id: player.id, name: player.name, color: player.color, time: ms(time), best: best === null ? null : ms(best), place: 0 });
+  // order by race time, so two cars crossing the line together are placed by the clock, not by network delay
+  room.results.sort((a, b) => a.time - b.time);
+  room.results.forEach((r, i) => { r.place = i + 1; });
+  broadcast(room, resultsMsg(room));
+  if (!room.graceTimer) room.graceTimer = setTimeout(() => endRace(room), FINISH_GRACE_MS);
+  checkAllFinished(room);
+}
+
+// ---------- power-ups: the server decides who gets what and who is hit ----------
+const canPlay = (room, p) => room && room.state === 'racing' && p.racing && !p.finished && p.s;
+// everyone still racing, leader first
+const standings = room => [...room.players.values()].filter(p => canPlay(room, p)).sort((a, b) => b.s[5] - a.s[5]);
+
+function takeCrate(room, p, i) {
+  const c = crates[i], now = Date.now();
+  if (!c || p.item || now < room.crateUpAt[i]) return;
+  if (Math.hypot(c.x - p.s[0], c.z - p.s[1]) > 18) return;        // nowhere near it
+  room.crateUpAt[i] = now + RULES.crateRespawnMs;
+  const order = standings(room);
+  p.item = rollItem(order.indexOf(p) + 1, order.length);
+  broadcast(room, { t: 'crate', i, id: p.id, item: p.item, ms: RULES.crateRespawnMs });
+}
+
+// Returns nothing; tells everyone whether the hit landed or was blocked.
+function strike(room, victim, item, by, eid) {
+  const now = Date.now();
+  if (now < victim.immuneUntil) return false;
+  const blocked = now < victim.shieldUntil;
+  if (blocked) victim.shieldUntil = 0;
+  victim.immuneUntil = now + (blocked ? 600 : RULES.immuneMs);
+  if (victim.bot && !blocked) victim.sim.apply(item);
+  broadcast(room, { t: 'hit', id: victim.id, by: by.id, item, blocked, eid: eid || 0 });
+  return true;
+}
+
+function entHit(room, victim, ent) {
+  const owner = room.players.get(ent.owner) || victim;
+  if (ent.kind === 'dart' && ent.owner === victim.id) return;
+  if (Math.hypot(ent.x - victim.s[0], ent.z - victim.s[1]) > 30) return;
+  if (strike(room, victim, ent.kind, owner, ent.eid)) room.ents = room.ents.filter(e => e !== ent);
+}
+
+function useItem(room, p) {
+  const item = p.item;
+  if (!item) return;
+  p.item = null;
+  const [x, z, h] = p.s;
+  const msg = { t: 'use', id: p.id, item };
+  if (item === 'grease') {
+    const e = { eid: room.nextEid++, kind: 'grease', owner: p.id, x: x - Math.sin(h) * 4.5, z: z - Math.cos(h) * 4.5, age: 0 };
+    room.ents.push(e); Object.assign(msg, { eid: e.eid, x: e.x, z: e.z });
+  } else if (item === 'dart') {
+    const e = makeDart(track, room.nextEid++, p.id, x, z);
+    room.ents.push(e); Object.assign(msg, { eid: e.eid, x, z });
+  } else if (item === 'bubble') p.shieldUntil = Date.now() + RULES.bubbleMs;
+  else if (item === 'turbo' && p.bot) p.sim.apply('turbo');
+  broadcast(room, msg);
+  if (item === 'jammer') {
+    const order = standings(room), k = order.indexOf(p);
+    const target = k > 0 ? order[k - 1] : order[1];              // the car ahead, or the chaser if you lead
+    if (target) strike(room, target, 'jammer', p);
+  } else if (item === 'pulse') {
+    for (const o of standings(room)) if (o !== p && Math.hypot(o.s[0] - x, o.s[1] - z) < RULES.pulseRadius) strike(room, o, 'pulse', p);
+  }
+}
+
+function tickRoom(room, now) {
+  const racers = [...room.players.values()].filter(p => p.racing);
+  if (!room.tickAt) room.tickAt = now;
+  let n = Math.min(5, Math.floor((now - room.tickAt) / TICK_MS));
+  if (n === 5) room.tickAt = now - 5 * TICK_MS;
+  while (n-- > 0) {
+    room.tickAt += TICK_MS;
+    const dt = TICK_MS / 1000;
+    const cars = standings(room).map(p => ({ id: p.id, x: p.s[0], z: p.s[1] }));
+    room.ents = room.ents.filter(e => {
+      if (e.kind === 'dart') return stepDart(track, e, dt, cars);
+      e.age += TICK_MS; return e.age < RULES.puddleMs;
+    });
+    const api = {
+      now, startedAt: room.startedAt, laps: room.laps, ents: room.ents,
+      up: i => now >= room.crateUpAt[i],
+      others: b => racers.filter(p => p !== b && p.s).map(p => ({ id: p.id, x: p.s[0], z: p.s[1], h: p.s[2], v: p.s[3], y: p.s[7] })),
+      takeCrate: (b, i) => takeCrate(room, b, i), use: b => useItem(room, b),
+      hit: (b, e) => { if (room.ents.includes(e)) entHit(room, b, e); },
+      finish: (b, time, best) => recordFinish(room, b, time, best),
+    };
+    for (const b of racers) if (b.bot) {
+      if (room.state !== 'racing') return;
+      tickBot(b, dt, api);
+      b.s = botState(b).map(v => Math.round(v * 1e5) / 1e5);
+    }
+  }
+  for (const b of racers) if (b.bot && b.s) relay(room, b);
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const room of rooms.values()) if (room.state === 'racing') { try { tickRoom(room, now); } catch (e) { console.error('tick error', e); } }
+}, TICK_MS);
 
 function onMessage(player, msg) {
   const room = player.room;
@@ -216,15 +353,16 @@ function onMessage(player, msg) {
       let r = rooms.get(code);
       if (!r) {
         if (rooms.size >= MAX_ROOMS) { send(player.ws, { t: 'error', msg: 'The server is busy right now. Try again in a minute.' }); return; }
-        r = { code, players: new Map(), hostId: player.id, state: 'lobby', laps: 3, results: [], goTimer: null, graceTimer: null };
+        r = { code, players: new Map(), hostId: player.id, state: 'lobby', laps: 3, bots: 4, results: [], goTimer: null, graceTimer: null, ents: [], crateUpAt: [] };
         rooms.set(code, r);
       }
-      if (r.players.size >= MAX_PLAYERS) { send(player.ws, { t: 'error', msg: 'That room is full (8 players).' }); return; }
+      if (people(r).length >= MAX_PLAYERS) { send(player.ws, { t: 'error', msg: 'That room is full (8 players).' }); return; }
       player.name = cleanName(msg.name);
       player.color = Math.max(0, Math.min(7, num(msg.color) | 0));
-      player.racing = false; player.finished = false; player.s = null;
+      player.racing = false; player.finished = false; player.s = null; player.item = null;
       player.room = r;
       r.players.set(player.id, player);
+      syncBots(r);
       send(player.ws, { t: 'welcome', id: player.id, lan: lanAddresses().map(a => `http://${a}:${PORT}`) });
       broadcast(r, roomInfo(r));
       if (r.state !== 'lobby') send(player.ws, resultsMsg(r));
@@ -242,6 +380,25 @@ function onMessage(player, msg) {
         broadcast(room, roomInfo(room));
       }
       break;
+    case 'bots':
+      if (room && room.hostId === player.id && room.state === 'lobby') {
+        room.bots = Math.max(0, Math.min(MAX_PLAYERS - 1, num(msg.n, 4) | 0));
+        syncBots(room);
+        broadcast(room, roomInfo(room));
+      }
+      break;
+    case 'crate':      // "I just drove through crate i"
+      if (canPlay(room, player) && Number.isInteger(msg.i)) takeCrate(room, player, msg.i);
+      break;
+    case 'use':
+      if (canPlay(room, player)) useItem(room, player);
+      break;
+    case 'hit': {      // "this puddle / dart touched my car"
+      if (!canPlay(room, player)) return;
+      const ent = room.ents.find(e => e.eid === msg.eid);
+      if (ent) entHit(room, player, ent);
+      break;
+    }
     case 'look':
       if (room && room.state === 'lobby') {
         player.color = Math.max(0, Math.min(7, num(msg.color) | 0));
@@ -250,26 +407,15 @@ function onMessage(player, msg) {
       }
       break;
     case 's': {
-      // d = [x, z, heading, speed, steer, progress, senderSimTimeMs]; relayed straight to the others
-      if (!room || !player.racing || !Array.isArray(msg.d) || msg.d.length < 7) return;
-      const d = msg.d;
-      player.s = [num(d[0]), num(d[1]), num(d[2]), num(d[3]), num(d[4]), num(d[5]), num(d[6])];
-      const data = JSON.stringify({ t: 'snap', s: [[player.id, ...player.s]] });
-      for (const p of room.players.values()) if (p !== player && p.ws.readyState === 1) p.ws.send(data);
+      // d = [x, z, heading, speed, steer, progress, senderSimTimeMs, y, pitch, roll, effectFlags]
+      if (!room || !player.racing || !Array.isArray(msg.d) || msg.d.length < 11) return;
+      player.s = msg.d.slice(0, 11).map(v => num(v));
+      relay(room, player);
       break;
     }
     case 'finish': {
       if (!room || room.state !== 'racing' || !player.racing || player.finished) return;
-      player.finished = true;
-      const time = Math.max(0, Math.min(3600000, num(msg.time) | 0));
-      const best = msg.best ? Math.max(0, Math.min(3600000, num(msg.best) | 0)) : null;
-      room.results.push({ id: player.id, name: player.name, color: player.color, time, best, place: 0 });
-      // order by race time, so two cars crossing the line together are placed by the clock, not by network delay
-      room.results.sort((a, b) => a.time - b.time);
-      room.results.forEach((r, i) => { r.place = i + 1; });
-      broadcast(room, resultsMsg(room));
-      if (!room.graceTimer) room.graceTimer = setTimeout(() => endRace(room), FINISH_GRACE_MS);
-      checkAllFinished(room);
+      recordFinish(room, player, num(msg.time), msg.best ? num(msg.best) : null);
       break;
     }
     case 'ping':
@@ -281,7 +427,7 @@ function onMessage(player, msg) {
 const wss = new WebSocketServer({ server, maxPayload: 4096 });
 wss.on('connection', ws => {
   if (wss.clients.size > MAX_CLIENTS) { send(ws, { t: 'error', msg: 'The server is full right now.' }); ws.close(); return; }
-  const player = { id: nextId++, ws, room: null, name: 'Racer', color: 0, racing: false, finished: false, s: null, alive: true, msgT: 0, msgN: 0 };
+  const player = { id: nextId++, ws, room: null, name: 'Racer', color: 0, racing: false, finished: false, s: null, item: null, shieldUntil: 0, immuneUntil: 0, alive: true, msgT: 0, msgN: 0 };
   ws.on('message', data => {
     // flood guard: ignore anything past the per-second budget, drop the connection if it is far over
     const now = Date.now();
@@ -316,7 +462,7 @@ function listen(port, triesLeft) {
   });
   server.listen(port, '0.0.0.0', () => {
     PORT = port;
-    console.log('\n  SUNFALL CIRCUIT is running\n');
+    console.log('\n  LAWN BOLT is running\n');
     console.log(`  On this PC:        http://localhost:${port}`);
     const lan = lanAddresses();
     if (lan.length) for (const a of lan) console.log(`  Phones (same Wi-Fi): http://${a}:${port}`);

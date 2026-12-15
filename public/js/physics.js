@@ -14,6 +14,8 @@ export const PHYS = {
   rocketSpeed: 62, rocketHeight: 3.3, rocketSecs: 3.6, ghostSecs: 5,
 };
 
+// where the gap begins that the car is over, or comes to next on this lap
+const nextGap = (T, s) => (gapAt(T, s) || T.gaps.find(g => g.a > s * T.spacing) || {}).a;
 const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 
 export class CarSim {
@@ -51,7 +53,17 @@ export class CarSim {
     if (item === 'turbo') this.boostT = 2;
     else if (item === 'triple') this.boostT = Math.max(this.boostT, 1.25);
     else if (item === 'ghost') this.ghostT = PHYS.ghostSecs;
-    else if (item === 'spring') { if (this.flipT <= 0 && this.wetT <= 0) { this.vy = Math.max(this.vy, 0) * 0.4 + PHYS.springUp; this.y += 0.3; this.air = true; this.airT = 0; } }
+    else if (item === 'spring') {
+      if (this.flipT > 0 || this.wetT > 0) return;
+      let up = Math.max(this.vy, 0) * 0.4 + PHYS.springUp;
+      // close to a gap it throws the car far enough to reach the other side
+      const g = this.track.gaps.find(q => q.a === nextGap(this.track, this.idx)), far = g ? g.b - this.idx * this.track.spacing : 0;
+      if (g && far < 88 && this.vf > 18) {
+        const push = Math.max(1, 46 / this.vf); this.vx *= push; this.vz *= push;
+        up = Math.max(up, Math.min(28, PHYS.gravity / 2 * (far + 7) / (this.vf * push)));
+      }
+      this.vy = up; this.y += 0.3; this.air = true; this.airT = 0;
+    }
     else if (item === 'rocket') {
       this.rocketT = PHYS.rocketSecs; this.flyV = Math.max(20, this.vf); this.offX = null;
       this.wetT = this.flipT = this.spinT = this.stallT = this.jamT = this.slowT = this.slipT = this.boostT = 0; this.roll = 0;

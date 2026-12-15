@@ -43,6 +43,11 @@ MAPS.forEach((M, mi) => {
     { const s = at(T, car, m, 36, 0); if (!gapAt(T, s.idx) && toGap(T, s.idx) > 60) {
       const y0 = s.y; let top = 0, t = 0; s.apply('spring'); for (; t < 3; t += DT) { drive(T, s, car); top = Math.max(top, s.y - y0); if (t > 0.2 && !s.air) break; }
       check(top > 2.2 && top < 8, `${M.id} ${car.id} spring at ${m}: ${top.toFixed(1)} high`); check(sane(s) && t < 2.5, `${M.id} spring at ${m} lands`); } }
+    // used anywhere on the run-up, or over the gap itself, it must get the car across
+    if (m < 37) for (const g of T.gaps) for (let d = 110; d > -14; d -= 2) {
+      const s = at(T, car, g.a - 140, 38); let used = false, over = false; for (let t = 0; t < 8; t += DT) { if (!used && s.idx * T.spacing > g.a - d) { used = true; s.apply('spring'); } drive(T, s, car); if (s.flipT > 0) over = true; if (s.respawns || s.idx * T.spacing > g.b + 60) break; }
+      check(!s.respawns, `${car.id} spring ${d} before the gap: ended in the water`); check(!over, `${car.id} spring ${d} before the gap: tipped over`);
+    }
     // ---------- being hit ----------
     for (const id of Object.keys(ITEMS)) if (!SELF.has(id) && id !== 'bubble') {
       const s = at(T, car, m, 36, 0); if (gapAt(T, s.idx)) continue; s.apply(id); for (let t = 0; t < 4; t += DT) drive(T, s, car);

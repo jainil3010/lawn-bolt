@@ -68,15 +68,31 @@ All of it is in `public/js/cars.js`.
 
 ## Power-ups
 
-You hold one at a time. Cars near the back get more speed and attack items; leaders get more defence.
+There are 18. You hold one at a time. Cars near the back get more speed and attack items; leaders get more traps and defence.
 
 | Item | What it does |
 |---|---|
+| **Speed** | |
 | Turbo Cell | Two seconds of extra speed |
-| Grease Puddle | Dropped behind you; whoever drives through it spins |
+| Triple Turbo | Three short boosts, one per press |
+| Spring | Jump over cars and traps. Close to a gap it throws you right across |
+| Rocket Ride | Flies you along the track for a few seconds; nothing can hit you. Only for cars near the back |
+| **Attack** | |
 | Zap Dart | Runs along the track and stalls the first car it hits. Jump over it or block it |
+| Bouncy Ball | Bounces off the walls until it hits someone. That can be you |
+| Water Balloons | Throw three. They soak the car ahead and leave the road slippery |
+| Drone | Flies to the car in 1st place, hangs over it for a moment, then zaps it |
+| Power Cut | Slows every car ahead of you |
 | Signal Jammer | Scrambles the steering of the car ahead (or the car behind, if you lead) |
 | Pulse Ring | Slows every car close to you |
+| **Traps** | |
+| Grease Puddle | Dropped behind you; whoever drives through it spins |
+| Marbles | Spill across the road behind you and trip up three cars |
+| Fake Crate | Looks like a crate, but its lightning bolt is the wrong way round. Goes bang. You see your own in red |
+| **Tricks** | |
+| Ticking Bomb | Sticks to the nearest car. Bump another car to pass it on before the 7 seconds are up |
+| Ghost | For 5 seconds nobody can see you, hit you or bump you |
+| Swap | Trade places with the car ahead. If you lead, it turns into a Bubble Guard |
 | Bubble Guard | Blocks the next hit, for up to 8 seconds |
 
 After being hit you cannot be hit again for 2.5 seconds.
@@ -153,7 +169,7 @@ public/js/carbodies.js  the four car models (carkit.js has the parts they are bu
 public/js/soundbank.js  makes every sound
 public/js/audio.js      plays and mixes the sounds (soundworker.js keeps that work off the main thread)
 public/js/skids.js      tyre marks
-public/js/itemfx.js     how crates, puddles, darts and rings look
+public/js/itemfx.js     how crates, traps, drones, bombs and explosions look
 public/js/main.js       game loop, camera, HUD, lobby and race flow
 public/js/theme.js      sun, sky, haze and exposure of each map, and the car colours
 ```
@@ -163,6 +179,9 @@ public/js/theme.js      sun, sky, haze and exposure of each map, and the car col
 ```
 node tools/simtest.js    drives laps with every car on every map: lap times, jumps, flips
 node tools/racetest.js   runs a full race with 7 computer cars and counts every power-up
+node tools/racetest.js 3 0 swap,bomb,rocket   the same with only these items in the crates (map 3, car 0)
+node tools/itemtest.js   checks what every power-up does to a car, on every track with every car
+node tools/nettest.js    three players on slow connections use the power-ups on each other
 node tools/jumptest.js   checks that every car can clear every gap, and what happens when it does not
 node tools/wrongway.js   checks the wrong-way countdown with every car on every track
 node tools/soundtest.js  checks every sound: level, clipping, loops that close cleanly

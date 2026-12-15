@@ -201,6 +201,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 #touch #touch-item { border-radius: 50%; opacity: 0.55; }
 #touch #touch-item.full { opacity: 1; border-color: currentColor; background: rgba(14, 38, 24, 0.85); }
 body.touch #item { display: none; }
+body.touch #incoming { bottom: auto; top: calc(116px + var(--st)); }      /* clear of the buttons and the short messages */
 body.touch #hud-speed { bottom: calc(10px + var(--sb)); }
 
 #rotate { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(10, 34, 20, 0.94); text-align: center; font-size: 18px; font-weight: 700; }

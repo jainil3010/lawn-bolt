@@ -1,5 +1,6 @@
 // Small helpers shared by world.js and garden.js.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export function mulberry(seed) {
   let a = seed >>> 0;
@@ -62,4 +63,56 @@ export function sweep(track, segs, vTile, keep = null) {
   g.setIndex(idx);
   g.computeVertexNormals();
   return g;
+}
+
+// Merge every mesh under `root` that never moves into one mesh per material, so a garden
+// full of things costs only a few draw calls. Anything under userData.live is left alone.
+export function bakeStatic(root) {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert(), lots = new Map(), m4 = new THREE.Matrix4(), old = [];
+  const walk = o => {
+    if (o.userData.live) return;
+    if (o.isMesh && !o.isInstancedMesh && !Array.isArray(o.material)) {
+      const key = o.material.uuid + (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0);
+      if (!lots.has(key)) lots.set(key, { mat: o.material, cast: o.castShadow, recv: o.receiveShadow, geos: [] });
+      lots.get(key).geos.push(plain(o.geometry, o.material.vertexColors).applyMatrix4(m4.multiplyMatrices(inv, o.matrixWorld))); old.push(o);
+    }
+    for (const c of o.children) walk(c);
+  };
+  walk(root);
+  for (const o of old) o.removeFromParent();
+  for (const l of lots.values()) {
+    const m = new THREE.Mesh(l.geos.length > 1 ? mergeGeometries(l.geos) : l.geos[0], l.mat);
+    m.castShadow = l.cast; m.receiveShadow = l.recv; root.add(m);
+  }
+  return root;
+}
+export function plain(geo, colors) {
+  const g = geo.index ? geo.toNonIndexed() : geo.clone(), n = g.attributes.position.count;
+  if (!g.attributes.normal) g.computeVertexNormals();
+  if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+  if (colors && !g.attributes.color) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k) && !(colors && k === 'color')) g.deleteAttribute(k);
+  g.morphAttributes = {}; g.clearGroups(); return g;
+}
+export function scaleUv(geo, su, sv, ou = 0, ov = 0) {
+  const a = geo.attributes.uv; for (let i = 0; i < a.count; i++) a.setXY(i, a.getX(i) * su + ou, a.getY(i) * sv + ov);
+  return geo;
+}
+// A box whose wood grain runs along its longest side, at true scale, with a random cut of the plank.
+export function plankBox(w, h, d, rnd, uSize = 2.6, vSize = 10.4) {
+  const g = new THREE.BoxGeometry(w, h, d), p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
+  const size = [w, h, d], long = size.indexOf(Math.max(w, h, d)), ou = rnd(), ov = rnd();
+  for (let i = 0; i < p.count; i++) {
+    const nn = [Math.abs(n.getX(i)), Math.abs(n.getY(i)), Math.abs(n.getZ(i))], face = nn.indexOf(Math.max(...nn)), q = [p.getX(i), p.getY(i), p.getZ(i)];
+    const rest = [0, 1, 2].filter(k => k !== face), va = rest.includes(long) ? long : rest[0], ua = rest.find(k => k !== va);
+    uv.setXY(i, q[ua] / uSize + ou, q[va] / vSize + ov);
+  }
+  return g;
+}
+// Leaves and blades are lit by the direction they were given, not by which side faces you.
+export function softLeaf(mat) {
+  mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'); };
+  mat.customProgramCacheKey = () => 'softLeaf';
+  return mat;
 }

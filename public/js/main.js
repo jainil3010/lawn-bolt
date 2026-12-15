@@ -4,6 +4,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { buildTrack, gridSlot, autopilot, trackPoint, isDirt } from './trackcore.js';
 import { CarSim, PHYS } from './physics.js';
 import { ITEMS, RULES, cratePositions, crateAt, touches } from './items.js';
@@ -46,7 +48,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;      // soft-edged in current three.js
 
 const track = buildTrack();
-const world = createWorld(renderer, track);
+const world = createWorld(renderer, track, isMobile);
 const scene = world.scene;
 const camera = new THREE.PerspectiveCamera(60, 1, 0.5, 7000);
 const fx = new Particles(scene, 260);
@@ -58,30 +60,45 @@ const net = new Net();
 
 // ---------- quality ----------
 const TIERS = {
-  low: { pr: 1, shadows: false, shadowSize: 1024, density: 0.4, bloom: false, fx: false, label: 'Low' },
-  medium: { pr: 1.5, shadows: true, shadowSize: 1024, density: 0.75, bloom: false, fx: true, label: 'Medium' },
-  high: { pr: 2, shadows: true, shadowSize: 2048, density: 1, bloom: true, fx: true, label: 'High' },
+  low: { pr: 1, shadows: false, shadowSize: 1024, density: 0.4, grass: 0.22, grassSize: 52, bloom: false, fx: false, label: 'Low' },
+  medium: { pr: 1.5, shadows: true, shadowSize: 1024, density: 0.75, grass: 0.5, grassSize: 72, bloom: false, fx: true, label: 'Medium' },
+  high: { pr: 2, shadows: true, shadowSize: 2048, density: 1, grass: 1, grassSize: 96, bloom: true, fx: true, label: 'High' },
 };
 let qSetting = TIERS[params.get('q')] ? params.get('q') : store.get('lb_quality', 'auto');
 if (qSetting !== 'auto' && !TIERS[qSetting]) qSetting = 'auto';
 let tier = qSetting === 'auto' ? (isMobile ? 'medium' : 'high') : qSetting;
 let composer = null, bloomPass = null, useBloom = false;
 
+// High quality draws the scene once into a buffer that keeps its depth, then uses that depth to
+// darken creases and contact points (ambient occlusion) without drawing everything again.
+class ScenePass extends Pass {
+  constructor(target) { super(); this.target = target; this.needsSwap = false; }
+  setSize(w, h) { this.target.setSize(w, h); }
+  render(r) { r.setRenderTarget(this.target); r.clear(); r.render(scene, camera); }
+}
 function ensureComposer() {
   if (composer) return true;
   try {
-    const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
-    composer = new EffectComposer(renderer, rt);
-    composer.addPass(new RenderPass(scene, camera));
-    // high threshold: only the sun, lamps and strong glints glow, not every sunlit surface
-    bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.3, 0.7, 2.6);
+    const depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
+    const sceneRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthTexture });
+    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }));
+    composer.addPass(new ScenePass(sceneRT));
+    const ao = new GTAOPass(scene, camera, 4, 4, { depthTexture }, { radius: 1.5, distanceExponent: 1.4, thickness: 1.2, scale: 1.1, samples: 12, distanceFallOff: 1 }, { lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, samples: 12 });
+    ao.blendIntensity = 0.85;
+    const draw = ao.render.bind(ao); ao.render = (r, out) => draw(r, out, sceneRT);
+    composer.addPass(ao);
+    // high threshold: only lamps and strong glints glow, not every sunlit surface
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.6, 3.4);
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
-    return true;
-  } catch (e) { console.warn('Bloom unavailable', e); composer = null; return false; }
+    composer.ao = ao; return true;
+  } catch (e) { console.warn('Effects unavailable', e); composer = null; return false; }
 }
 
 function allCars() { return [me.car, ...[...remotes.values()].map(r => r.car)]; }
+
+// soft contact shadow: the only shadow on Low, a light touch under the car otherwise
+function setBlob(c) { c.blob.visible = true; c.blob.material.opacity = TIERS[tier].shadows ? 0.55 : 1; }
 
 function applyTier() {
   const q = TIERS[tier];
@@ -89,7 +106,7 @@ function applyTier() {
   world.setQuality(q);
   useBloom = q.bloom && ensureComposer();
   fx.enabled = q.fx;
-  for (const c of allCars()) c.blob.visible = !q.shadows;
+  for (const c of allCars()) setBlob(c);
   resize();
   for (const b of $('quality').children) b.classList.toggle('on', b.dataset.q === qSetting);
   $('quality-note').textContent = qSetting === 'auto' ? `Auto is using ${q.label} on this device.` : '';
@@ -118,7 +135,7 @@ const G = {
   color: Math.max(0, Math.min(7, parseInt(store.get('lb_color', String(Math.floor(Math.random() * 8))), 10) || 0)),
   myPlace: 1,
 };
-const me = { sim: new CarSim(track), car: createCar(CAR_COLORS[G.color].hex, world.envMap), inRace: false, braking: false, throttle: 0, simT: 1, sentT: 0, item: null, itemAt: 0, askedAt: 0, shieldUntil: 0, immuneUntil: 0, hitAsk: new Map(), shake: 0 };
+const me = { sim: new CarSim(track), car: createCar(CAR_COLORS[G.color].hex), inRace: false, braking: false, throttle: 0, simT: 1, sentT: 0, item: null, itemAt: 0, askedAt: 0, shieldUntil: 0, immuneUntil: 0, hitAsk: new Map(), shake: 0 };
 scene.add(me.car.group);
 { const g0 = gridSlot(track, 0); me.sim.reset(g0.x, g0.z, g0.h); }      // sit on pole for the menu backdrop
 const remotes = new Map();   // id -> { id, name, color, car, buf, cur, racing }
@@ -281,8 +298,8 @@ function syncRemotes() {
     seen.add(p.id);
     let r = remotes.get(p.id);
     if (!r) {
-      r = { id: p.id, name: '', color: -1, car: createCar(CAR_COLORS[p.color].hex, world.envMap), buf: [], off: null, offT: 0, shieldUntil: 0, cur: { x: 0, y: 0, z: 0, h: 0, v: 0, steer: 0, prog: 0, pitch: 0, roll: 0, flags: 0, braking: false }, racing: false };
-      r.car.blob.visible = !TIERS[tier].shadows;
+      r = { id: p.id, name: '', color: -1, car: createCar(CAR_COLORS[p.color].hex), buf: [], off: null, offT: 0, shieldUntil: 0, cur: { x: 0, y: 0, z: 0, h: 0, v: 0, steer: 0, prog: 0, pitch: 0, roll: 0, flags: 0, braking: false }, racing: false };
+      setBlob(r.car);
       scene.add(r.car.group); remotes.set(p.id, r);
     }
     if (r.color !== p.color) { r.color = p.color; r.car.setColor(CAR_COLORS[p.color].hex); }
@@ -872,4 +889,4 @@ if (params.get('autostart') === '1') {
     else if (G.state !== 'menu' && G.state !== 'lobby') clearInterval(iv);
   }, 300);
 }
-window.__game = { itemFx, useItem, crates, G, me, remotes, track, renderer, world, camera, net, stats, input, setTier: t => { qSetting = t; tier = t; applyTier(); }, get tier() { return tier; } };
+window.__game = { get composer() { return composer; }, scene, THREE, itemFx, useItem, crates, G, me, remotes, track, renderer, world, camera, net, stats, input, setTier: t => { qSetting = t; tier = t; applyTier(); }, get tier() { return tier; } };

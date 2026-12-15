@@ -11,6 +11,7 @@ import { CarSim, PHYS } from './physics.js';
 import { ITEMS, RULES, cratePositions, crateAt, touches } from './items.js';
 import { ItemFx, iconSvg } from './itemfx.js';
 import { createWorld } from './world.js';
+import { loadAssets } from './assets.js';
 import { createCar, updateCar } from './car.js';
 import { Input } from './input.js';
 import { Net } from './net.js';
@@ -48,7 +49,11 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;      // soft-edged in current three.js
 
 const track = buildTrack();
-const world = createWorld(renderer, track, isMobile);
+const assets = await loadAssets({
+  mobile: isMobile, aniso: Math.min(isMobile ? 4 : 8, renderer.capabilities.getMaxAnisotropy()),
+  onProgress: f => { $('loading').querySelector('span').textContent = `Growing the grass\u2026 ${Math.round(f * 100)}%`; },
+});
+const world = createWorld(renderer, track, assets, isMobile);
 const scene = world.scene;
 const camera = new THREE.PerspectiveCamera(60, 1, 0.5, 7000);
 const fx = new Particles(scene, 260);

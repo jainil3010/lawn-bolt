@@ -8,7 +8,7 @@ import { canvasTex, sweep, vnoise, bakeStatic, plain, scaleUv, plankBox, softLea
 import * as TX from './textures.js';
 import { createGrass, lawnTone } from './grass.js';
 
-export function buildGarden({ scene, track, world, rnd }) {
+export function buildGarden({ scene, track, world, rnd, assets }) {
   const C = track.cfg;
   const dummy = new THREE.Object3D(), tmpC = new THREE.Color();
   const hw = C.halfWidth, kw = C.kerbWidth, wo = C.wallOffset;
@@ -39,9 +39,14 @@ export function buildGarden({ scene, track, world, rnd }) {
   const tube = (pts, r, seg = 24, rs = 8) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), seg, r, rs);
 
   // ---------- shared surfaces ----------
-  const oldWood = tex(TX.wood({ light: 0xa08a6c, dark: 0x5f4a35, grey: 0.5, seed: 3 }));
-  const fenceWood = tex(TX.wood({ light: 0xa27a52, dark: 0x60432b, grey: 0.34, knots: 4, seed: 8 }));
-  const newWood = tex(TX.wood({ light: 0xc9a273, dark: 0x8d6540, grey: 0.12, seed: 5, rough: 0.72 }));
+  const P = assets.surfaces, tint = (r, g, b) => new THREE.Color(r, g, b);
+  const oldWood = tex(P.timber, { color: tint(0.85, 0.83, 0.8) }), fenceWood = tex(P.timber, { color: tint(0.78, 0.6, 0.45) }), newWood = tex(P.timber, { color: tint(1.5, 1.2, 0.85) });
+  // a photo-scanned object, or nothing if it could not be loaded
+  const looks = {}, prop = (parent, name, size, x = 0, y = 0, z = 0) => {
+    const s = assets.shapes[name]; if (!s) return new THREE.Object3D();
+    looks[s.look] ||= new THREE.MeshStandardMaterial({ ...assets.looks[s.look], roughness: 1, metalness: s.look === 'rocks' ? 0 : 1, side: s.look === 'pot' || s.look === 'can' ? THREE.DoubleSide : THREE.FrontSide });
+    const m = add(parent, s.geo, looks[s.look], x, y, z); m.scale.setScalar(size); return m;
+  };
   const leafMat = k => softLeaf(new THREE.MeshLambertMaterial({ map: TX.leafSpray(k), alphaTest: 0.36, side: THREE.DoubleSide, vertexColors: true }));
   const treeLeaf = leafMat(0), hedgeLeaf = leafMat(1);
   const white = std(0xe9e6de, 0.55), black = std(0x1a1a1c, 0.6);
@@ -54,7 +59,7 @@ export function buildGarden({ scene, track, world, rnd }) {
     lcol[i * 3] = v * (0.92 + t * 0.16); lcol[i * 3 + 1] = v; lcol[i * 3 + 2] = v * 0.94;
   }
   lGeo.setAttribute('color', new THREE.BufferAttribute(lcol, 3));
-  const lawn = new THREE.Mesh(scaleUv(lGeo, 108, 108), tex(TX.turf(), { vertexColors: true }));
+  const lawn = new THREE.Mesh(scaleUv(lGeo, 76, 76), tex(P.lawn, { vertexColors: true, color: tint(0.86, 0.86, 0.86), envMapIntensity: 0.8 }));
   lawn.position.y = -0.04; lawn.receiveShadow = true; scene.add(lawn);
 
   // ---------- track surface ----------
@@ -65,11 +70,12 @@ export function buildGarden({ scene, track, world, rnd }) {
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), v = 1 + (vnoise(x * 0.06, z * 0.06) - 0.5) * amt + (vnoise(x * 0.25 + 5, z * 0.25) - 0.5) * amt * 0.7; c[i * 3] = v; c[i * 3 + 1] = v * 0.995; c[i * 3 + 2] = v * 0.98; }
     g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g;
   };
-  for (const [maps, keep, ns] of [[TX.paving(), i => !onDirt(i), 1], [TX.dirt(), onDirt, 1.2]]) {
+  for (const [maps, keep, ns] of [[P.pavers, i => !onDirt(i), 1], [P.dirt, onDirt, 1]]) {
     const m = new THREE.Mesh(shade(sweep(track, strips, 13, keep), 0.42), tex(maps, { vertexColors: true, normalScale: new THREE.Vector2(ns, ns), ...offs(2) }));
     m.receiveShadow = true; scene.add(m);
   }
-  const kerbs = new THREE.Mesh(shade(sweep(track, [[[hw + kw, 0.14, 0], [hw, 0.075, 1]], [[-hw, 0.075, 0], [-hw - kw, 0.14, 1]], [[hw + kw + 0.02, -0.05, 0], [hw + kw, 0.14, 0.1]], [[-hw - kw, 0.14, 0.1], [-hw - kw - 0.02, -0.05, 0]]], 8), 0.4), tex(TX.brick(), { vertexColors: true, ...offs(3) }));
+  const b0 = 0.425, b1 = 0.507;                           // one column of bricks in the photo
+  const kerbs = new THREE.Mesh(shade(sweep(track, [[[hw + kw, 0.14, b0], [hw, 0.075, b1]], [[-hw, 0.075, b0], [-hw - kw, 0.14, b1]], [[hw + kw + 0.02, -0.05, b0], [hw + kw, 0.14, b0 + 0.01]], [[-hw - kw, 0.14, b0 + 0.01], [-hw - kw - 0.02, -0.05, b0]]], 10.8), 0.4), tex(P.brick, { vertexColors: true, ...offs(3) }));
   kerbs.receiveShadow = true; scene.add(kerbs);
 
   // rough timber edging with rounded corners, held up by pegs
@@ -78,7 +84,7 @@ export function buildGarden({ scene, track, world, rnd }) {
     for (let k = 0; k < 5; k++) { const [a, ya] = pts[k], [b, yb] = pts[k + 1], du = Math.hypot(b - a, yb - ya) / 2.6, A = [s * (wo + a), ya, u], Q = [s * (wo + b), yb, u + du]; out.push(s > 0 ? [Q, A] : [A, Q]); u += du; }
     return out;
   };
-  const walls = new THREE.Mesh(shade(sweep(track, [...wallSegs(1), ...wallSegs(-1)], 10.5), 0.45), tex({ map: oldWood.map, normalMap: oldWood.normalMap, roughnessMap: oldWood.roughnessMap }, { vertexColors: true }));
+  const walls = new THREE.Mesh(shade(sweep(track, [...wallSegs(1), ...wallSegs(-1)], 10.5), 0.45), tex(P.timber, { vertexColors: true, color: oldWood.color }));
   walls.castShadow = true; walls.receiveShadow = true; scene.add(walls);
   for (let m = 0; m < track.length; m += 12.4) for (const s of [1, -1]) {
     const p = at(m, s * (wo + WT + 0.22)), b = add(statics, plankBox(0.5, 1.75, 0.5, rnd), oldWood, p.x, 0.72, p.z);
@@ -96,7 +102,7 @@ export function buildGarden({ scene, track, world, rnd }) {
   const edgeSoil = new THREE.Mesh(sg0, soil); edgeSoil.receiveShadow = true; scene.add(edgeSoil);
 
   // ---------- plank ramps (same shape as groundAt in trackcore.js) ----------
-  const deckMat = tex(TX.wood({ w: 512, h: 512, boards: 5, light: 0xc49a69, dark: 0x8a6139, grey: 0.22, knots: 2, seed: 12, gap: 0.025 }), { side: THREE.DoubleSide });
+  const deckMat = tex(P.deck, { side: THREE.DoubleSide, color: tint(1.25, 1.1, 0.92) });
   const arrowTex = canvasTex(256, 256, (g, w, h) => {
     g.fillStyle = '#e2ad2c';
     for (const y0 of [h * 0.7, h * 0.3]) { g.beginPath(); for (const [x, y] of [[0.3, 34], [0.5, -18], [0.7, 34], [0.7, 58], [0.5, 8], [0.3, 58]]) g.lineTo(w * x, y0 + y); g.fill(); }
@@ -109,7 +115,7 @@ export function buildGarden({ scene, track, world, rnd }) {
     for (let k = 0; k <= N; k++) {
       const t = k / N, y = 0.06 + r.h * t;
       const L = at(r.m + r.len * t, r.lat + r.hw), Q = at(r.m + r.len * t, r.lat - r.hw);
-      top.push(L.x, y, L.z, Q.x, y, Q.z); uv.push(t, 0, t, r.hw / 5); uv2.push(0, t, 1, t); edge.push([L, Q, y]);
+      top.push(L.x, y, L.z, Q.x, y, Q.z); uv.push(t * r.len / 18, 0, t * r.len / 18, r.hw / 9); uv2.push(0, t, 1, t); edge.push([L, Q, y]);
       if (k < N) { const a = k * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     }
     const g = new THREE.BufferGeometry();
@@ -123,7 +129,7 @@ export function buildGarden({ scene, track, world, rnd }) {
     quad(edge[N][0], edge[N][2], edge[N][1], edge[N][2]);
     const sg = new THREE.BufferGeometry();
     sg.setAttribute('position', new THREE.Float32BufferAttribute(sv, 3)); sg.setAttribute('uv', new THREE.Float32BufferAttribute(su, 2)); sg.computeVertexNormals();
-    const sides = new THREE.Mesh(sg, tex({ map: oldWood.map, normalMap: oldWood.normalMap, roughnessMap: oldWood.roughnessMap }, { side: THREE.DoubleSide })); sides.receiveShadow = true; scene.add(sides);
+    const sides = new THREE.Mesh(sg, tex(P.timber, { side: THREE.DoubleSide, color: oldWood.color })); sides.receiveShadow = true; scene.add(sides);
   }
 
   // ---------- start line, grid and gantry ----------
@@ -185,15 +191,15 @@ export function buildGarden({ scene, track, world, rnd }) {
   // ---------- the house ----------
   const house = new THREE.Group(), sidingMat = tex(TX.siding());
   add(house, scaleUv(new THREE.BoxGeometry(366, 62, 60), 18, 3.6), sidingMat, 0, 33, -40);
-  const brickWall = tex(TX.brick());
-  const plinth = new THREE.PlaneGeometry(366, 5); { const uv = plinth.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * 5, uv.getX(i) * 22); }
+  const brickWall = tex(P.brick);
+  const plinth = new THREE.PlaneGeometry(366, 5); { const uv = plinth.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * 0.33, uv.getX(i) * 24); }
   add(house, plinth, brickWall, 0, 2.4, -9.85);
   const roofShape = new THREE.Shape([new THREE.Vector2(-40, 0), new THREE.Vector2(40, 0), new THREE.Vector2(0, 34)]);
   const roof = add(house, new THREE.ExtrudeGeometry(roofShape, { depth: 384, bevelEnabled: false }).rotateY(Math.PI / 2).translate(-192, 0, 0), std(0xd8d2c6, 0.7), 0, 63, -40); roof.castShadow = true;
-  const slopeL = Math.hypot(40, 34), tiles = add(house, scaleUv(new THREE.PlaneGeometry(388, slopeL + 3), 16, 2.2), tex(TX.roofTiles()), 0, 79.6, -19.6); tiles.rotation.x = -Math.atan2(40, 34);
+  const slopeL = Math.hypot(40, 34), tiles = add(house, scaleUv(new THREE.PlaneGeometry(388, slopeL + 3), 16, 2.2), tex(TX.roofTiles()), 0, 80.5, -19); tiles.rotation.x = -Math.atan2(40, 34);
   add(house, new THREE.BoxGeometry(384, 2.6, 2.2), white, 0, 62, 1.2); add(house, new THREE.CylinderGeometry(1.1, 1.1, 384, 12).rotateZ(Math.PI / 2), white, 0, 63.4, 3.2);   // fascia and gutter
   for (const x of [-178, 70, 178]) add(house, new THREE.CylinderGeometry(0.8, 0.8, 62, 12), white, x, 31, -8.6);
-  const glass = std(0x1b242a, 0.04, { metalness: 0.9, envMapIntensity: 1.5 });
+  const glass = std(0x6a767c, 0.03, { metalness: 1 });
   const curtain = std(0xd9cfba, 0.95);
   for (const [x, y, w, h] of [[-135, 33, 26, 24], [-90, 33, 30, 24], [95, 33, 30, 24], [140, 33, 26, 24], [-10, 25, 46, 42]]) {
     for (const s of [-1, 1]) { add(house, new THREE.BoxGeometry(1.6, h + 3.2, 2.2), white, x + s * (w / 2 + 0.8), y, -9.4); add(house, new THREE.BoxGeometry(w + 3.2, 1.6, 2.2), white, x, y + s * (h / 2 + 0.8), -9.4); }
@@ -231,7 +237,7 @@ export function buildGarden({ scene, track, world, rnd }) {
       },
     };
   };
-  const nearTrees = clump(), farTrees = clump(), hedges = clump(), barkMat = tex(TX.bark());
+  const nearTrees = clump(), farTrees = clump(), hedges = clump(), barkMat = tex(P.bark);
   const tree = (bag, x, z, h, spread, cards, size) => {
     const tint = [0.86 + rnd() * 0.32, 0.9 + rnd() * 0.2, 0.75 + rnd() * 0.35], trunkTop = h * 0.52, balls = [];
     const K = 7 + Math.floor(rnd() * 3);
@@ -285,14 +291,7 @@ export function buildGarden({ scene, track, world, rnd }) {
   };
   const place = (g, r, hole = 0) => { const p = spot(r); if (!p) return; g.position.set(p.x, 0, p.z); g.rotation.y = rnd() * 6.28; if (hole) holes.push([p.x, p.z, hole]); statics.add(g); };
 
-  // rubber ducks: in the pool, and watching from the timber edging
   const vinyl = (c, r = 0.3) => new THREE.MeshPhysicalMaterial({ color: c, roughness: r, clearcoat: 0.6, clearcoatRoughness: 0.2 });
-  const duck = [
-    [mergeGeometries([new THREE.SphereGeometry(1, 28, 20).scale(1, 0.75, 1.25).translate(0, 0.65, 0), new THREE.SphereGeometry(0.62, 24, 18).translate(0, 1.65, 0.65), new THREE.ConeGeometry(0.42, 0.9, 16).rotateX(-1.1).translate(0, 1.05, -1.3),
-      new THREE.SphereGeometry(0.5, 18, 12).scale(0.35, 0.6, 1.2).rotateX(-0.25).translate(0.95, 0.85, -0.1), new THREE.SphereGeometry(0.5, 18, 12).scale(0.35, 0.6, 1.2).rotateX(-0.25).translate(-0.95, 0.85, -0.1)]), vinyl(0xe8ab12)],
-    [new THREE.SphereGeometry(0.3, 16, 12).scale(1.1, 0.42, 1.2).translate(0, 1.55, 1.3), vinyl(0xd9611a)],
-    [mergeGeometries([0.32, -0.32].map(x => new THREE.SphereGeometry(0.1, 10, 8).translate(x, 1.85, 1.12))), vinyl(0x111114, 0.15)],
-  ];
 
   { // paddling pool (the biggest thing, so it gets first pick of the space)
     const g = new THREE.Group();
@@ -301,43 +300,37 @@ export function buildGarden({ scene, track, world, rnd }) {
     add(g, new THREE.CircleGeometry(12, 48).rotateX(-Math.PI / 2), std(0x2f8fae, 0.04, { normalMap: rip, normalScale: new THREE.Vector2(0.28, 0.28) }), 0, 3.4, 0, false);
     for (const [x, z, r] of [[-4, 2, 1], [3, -5, 3], [5, 4, 5]]) {
       const d = new THREE.Group(); d.userData.live = true;
-      for (const [geo, mat] of duck) add(d, geo, mat, 0, 0, 0);
-      d.scale.setScalar(1.5); d.position.set(x, 3.1, z); d.rotation.y = r; g.add(d);
-      world.bobbers.push({ obj: d, y: 3.1, ph: r });
+      prop(d, 'duck', 12);
+      d.position.set(x, 2.95, z); d.rotation.y = r; g.add(d);
+      world.bobbers.push({ obj: d, y: 2.95, ph: r });
     }
     place(g, 14.5, 12.6);
   }
-  { // garden bench
-    const g = new THREE.Group(), bolt = std(0x8d8f92, 0.35, { metalness: 1 });
-    for (let k = 0; k < 4; k++) add(g, plankBox(26, 0.8, 2, rnd), oldWood, 0, 9, -3.6 + k * 2.4);
-    for (let k = 0; k < 3; k++) add(g, plankBox(26, 2, 0.8, rnd), oldWood, 0, 12 + k * 2.8, -4.4);
-    for (const x of [-11.5, 11.5]) {
-      add(g, plankBox(1.4, 9, 1.4, rnd), oldWood, x, 4.3, 3.4); add(g, plankBox(1.4, 19, 1.4, rnd), oldWood, x, 9.3, -5.4); add(g, plankBox(1.4, 1.4, 9.4, rnd), oldWood, x, 7.9, -1);
-      add(g, plankBox(1.8, 0.8, 10, rnd), oldWood, x, 13.6, -0.6); add(g, plankBox(1.2, 4.4, 1.2, rnd), oldWood, x, 11.2, 3.4);
-      for (let k = 0; k < 4; k++) add(g, new THREE.CylinderGeometry(0.2, 0.2, 0.15, 12), bolt, x, 9.42, -3.6 + k * 2.4, false);
-    }
-    place(g, 13);
-  }
-  { // galvanised watering can
-    const g = new THREE.Group(), m = std(0x9aa3a3, 0.42, { metalness: 0.85, side: THREE.DoubleSide });
-    add(g, new THREE.LatheGeometry([[0, 0], [3.5, 0], [3.6, 0.3], [3.45, 0.6], [3.3, 4.8], [3.4, 5], [3.2, 5.3], [2.3, 6.4], [2.2, 7.4]].map(p => new THREE.Vector2(...p)), 36), m, 0, 0, 0);
-    add(g, tube([[3, 1.4, 0], [5, 3, 0], [7, 6, 0], [8.8, 8.2, 0]], 0.55, 20, 14), m, 0, 0, 0);
-    add(g, new THREE.CylinderGeometry(1.6, 0.6, 1.4, 22), m, 9.2, 8.6, 0).rotation.z = -0.85;
-    add(g, tube([[-3.2, 1.6, 0], [-6, 3.2, 0], [-5.4, 6.6, 0], [-2, 7.1, 0]], 0.32, 24, 10), m, 0, 0, 0);
-    place(g, 9.5, 3.6);
+  { // picnic table and watering can
+    const g = new THREE.Group(); prop(g, 'table', 8.5); prop(g, 'tabletop', 8.5); place(g, 14.5);
+    const c = new THREE.Group(); prop(c, 'can', 36, 0, 0, -2); place(c, 9, 3.4);
   }
   { // beach ball
     const g = new THREE.Group();
     [0xc23a2c, 0xe6e4dc, 0x22719c, 0xe6e4dc, 0xd9a21f, 0xe6e4dc].forEach((c, k) => add(g, new THREE.SphereGeometry(5.5, 12, 36, k * Math.PI / 3, Math.PI / 3).rotateZ(0.5), vinyl(c, 0.28), 0, 5.4, 0));
     place(g, 6.5);
   }
-  { // coiled hose
-    const g = new THREE.Group(), m = std(0x1f6b3a, 0.42), pts = [];
-    for (let k = 0; k <= 150; k++) { const t = k / 150, a = t * 6.283 * 5.4, r = 5.2 - (Math.sin(t * 9) * 0.35 + 0.35) - t * 0.4; pts.push([Math.cos(a) * r, 0.5 + t * 3.4, Math.sin(a) * r]); }
-    pts.unshift([13, 0.5, -3], [9, 0.5, -5], [6.5, 0.5, -3]);
-    add(g, tube(pts, 0.46, 320, 9), m, 0, 0, 0);
-    add(g, new THREE.CylinderGeometry(0.6, 0.45, 2, 14).rotateZ(1.2), std(0xb08a3c, 0.3, { metalness: 1 }), 13.6, 0.6, -2.8);
-    place(g, 7.5);
+  // hose reels hanging on the house wall and on the fence
+  for (const [x, y, z, ry] of [[-54, 14, GZ0 - 11.6, 0], [GX - 0.4, 10, 62, -Math.PI / 2]]) {
+    const g = new THREE.Group(); prop(g, 'bracket', 22); prop(g, 'hose', 22, -0.29, -1.23, 1.41); g.position.set(x, y, z); g.rotation.y = ry; statics.add(g);
+  }
+  // gnomes watching the race, and mossy rocks; tried at these spots along the lap until one is free
+  const beside = (g, m, side, off, r, hole = 0) => {
+    const p = at(m, side * (wo + WT + off)); if (trackDist(p.x, p.z) < wo + WT + r || taken.some(o => Math.hypot(o[0] - p.x, o[1] - p.z) < o[2] + r)) return false;
+    g.position.set(p.x, 0, p.z); g.rotation.y = faceTrack(p, side); taken.push([p.x, p.z, r]); if (hole) holes.push([p.x, p.z, hole]); statics.add(g); return true;
+  };
+  const tryBeside = (g, ms, off, r, hole) => ms.some(m => beside(g, m, 1, off, r, hole) || beside(g, m, -1, off, r, hole));
+  for (const m of [24, 330, 590, 880]) { const g = new THREE.Group(); prop(g, 'gnome', 11); tryBeside(g, [m, m + 12, m + 24, m + 36], 3.6, 2, 1.3); }
+  let rockN = 0;
+  for (const m of [60, 150, 240, 400, 540, 650, 790, 930, 1060]) {
+    const g = new THREE.Group();
+    for (const [x, z, s] of [[0, 0, 4.2], [4, 1.2, 2.6], [-3.4, 1.5, 2.2]]) { const o = prop(g, 'rock' + [0, 1, 2, 4][rockN++ % 4], s * (0.85 + rnd() * 0.35), x, -0.15, z); o.rotation.y = rnd() * 6.28; }
+    tryBeside(g, [m, m + 14, m + 28, m + 42], 6, 5, 2.2);
   }
   { // bucket and spade
     const g = new THREE.Group(), sh = new THREE.Group(), blue = std(0x1f6f9c, 0.35), red = std(0xb83527, 0.35, { side: THREE.DoubleSide });
@@ -349,15 +342,15 @@ export function buildGarden({ scene, track, world, rnd }) {
     place(g, 6, 2.2);
   }
   // terracotta pots of flowers
-  const potGeo = new THREE.LatheGeometry([[0, 0], [2.05, 0], [2.15, 0.12], [2.85, 4.0], [3.22, 4.05], [3.3, 4.2], [3.34, 5.1], [3.22, 5.22], [2.98, 5.18], [2.8, 4.5], [0, 4.5]].map(p => new THREE.Vector2(...p)), 40);
-  const potMat = tex(TX.clay(), { side: THREE.DoubleSide }), soilMat = tex(TX.dirt(), { color: 0x6a5a4c }), stem = std(0x476b2a, 0.7), yolk = std(0xb5811c, 0.95);
+  const soilMat = tex(P.dirt, { color: 0x6a5a4c }), stem = std(0x476b2a, 0.7), yolk = std(0xb5811c, 0.95);
   const petalMats = [0xc23f68, 0xd99a22, 0xe9e6e0, 0x8452b8, 0xc85a28].map(c => std(c, 0.65, { side: THREE.DoubleSide }));
   const petal = new THREE.PlaneGeometry(0.62, 1.15, 4, 5); { const p = petal.attributes.position; for (let i = 0; i < p.count; i++) { const t = (p.getY(i) + 0.575) / 1.15, w = Math.sin(Math.min(1, t * 0.92 + 0.1) * Math.PI) ** 0.6; p.setXYZ(i, p.getX(i) * w, Math.sin(t * 2.4) * 0.22 - (p.getX(i) * w) ** 2 * 0.5, 0.25 + t * 1.15); } petal.computeVertexNormals(); }
   const bloom = mergeGeometries([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(k => petal.clone().rotateX(k % 2 ? -0.12 : 0).rotateY(k / 12 * 6.283)));
+  const soilDisc = scaleUv(new THREE.CircleGeometry(2.6, 28).rotateX(-Math.PI / 2), 0.13, 0.13, 0.44);
   const potLeaves = [];
   for (let k = 0; k < 10; k++) {
     const g = new THREE.Group(), heads = [];
-    add(g, potGeo, potMat, 0, 0, 0); add(g, new THREE.CircleGeometry(2.85, 28).rotateX(-Math.PI / 2), soilMat, 0, 4.62, 0);
+    prop(g, 'pot', 24, 0, 0, -0.24); add(g, soilDisc, soilMat, 0, 4.55, 0);
     for (let f = 0; f < 7; f++) {
       const a = f * 2.4, r = 0.4 + f * 0.24, x = Math.cos(a) * r, z = Math.sin(a) * r, h = 3 + rnd() * 3.4, ox = x * (1.5 + rnd() * 0.5), oz = z * (1.5 + rnd() * 0.5);
       add(g, tube([[x, 4.5, z], [x * 1.1, 4.5 + h * 0.5, z * 1.1], [ox, 4.6 + h, oz]], 0.1, 10, 6), stem, 0, 0, 0);
@@ -388,15 +381,15 @@ export function buildGarden({ scene, track, world, rnd }) {
   const duckSpots = [];
   for (let m = -46; m < 70; m += 4.6) if (rnd() < 0.55) duckSpots.push([m, -1]);
   for (let m = 690; m < 770; m += 5) if (rnd() < 0.55) duckSpots.push([m, 1]);
-  duck.forEach(([geo, mat], gi) => {
-    const im = new THREE.InstancedMesh(geo, mat, duckSpots.length);
+  if (assets.shapes.duckSmall) {
+    const im = new THREE.InstancedMesh(assets.shapes.duckSmall.geo, new THREE.MeshStandardMaterial({ ...assets.looks.duck, roughness: 1 }), duckSpots.length);
     duckSpots.forEach(([m, side], k) => {
       const p = at(m, side * (wo + WT / 2 + 0.1));
-      dummy.position.set(p.x, WH - 0.1, p.z); dummy.rotation.set(0, faceTrack(p, side) + Math.sin(k * 5) * 0.4, 0); dummy.scale.setScalar(0.85); dummy.updateMatrix();
+      dummy.position.set(p.x, WH - 0.03, p.z); dummy.rotation.set(0, faceTrack(p, side) + Math.sin(k * 5) * 0.4, 0); dummy.scale.setScalar(7.4); dummy.updateMatrix();
       im.setMatrixAt(k, dummy.matrix);
     });
-    im.castShadow = gi === 0; im.receiveShadow = true; im.frustumCulled = false; scene.add(im);
-  });
+    im.castShadow = im.receiveShadow = true; im.frustumCulled = false; scene.add(im);
+  }
 
   // cones on the outside of the tight corners
   const coneSpots = []; let lastCone = -100;

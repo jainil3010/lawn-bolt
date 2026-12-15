@@ -1,14 +1,12 @@
 // The whole look of the game lives here: change these values to re-theme it.
 export const THEME = {
   name: 'Sunny backyard',
-  sunDir: [0.42, 0.58, 0.5],           // direction towards the sun
+  sunDir: [0.528, 0.62, 0.384],        // towards the sun: same compass direction as in the sky photo, but lower for longer shadows
   sunLight: { color: 0xffe9c9, intensity: 9 },
-  // the sky is simulated: haze, blueness, glow round the sun, and clouds
-  sky: { turbidity: 2.4, rayleigh: 1.1, mie: 0.004, cloudCover: 0.42, cloudDensity: 0.5, cloudScale: 0.0002, brightness: 1 },
-  skyLight: 1,                         // how strongly the sky fills the shadows
-  bounce: [0.09, 0.11, 0.035],         // light coming back up off the lawn
+  sky: { brightness: 3.6 },            // how bright the sky photo looks behind the garden
+  skyLight: 3.2,                       // how strongly the sky fills the shadows
   fog: { color: 0xc9d5dc, light: [0.95, 1.05, 1.16], near: 150, far: 1700 },
-  exposure: 0.62,
+  exposure: 0.72,
 };
 
 export const CAR_COLORS = [

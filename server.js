@@ -14,6 +14,7 @@ import { ITEMS, RULES, rollItem, makeDart, stepDart } from './public/js/items.js
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
+const ASSETS = path.join(PUBLIC, 'assets') + path.sep;
 const THREE_DIR = path.join(ROOT, 'node_modules', 'three');
 const BASE_PORT = Number(process.env.PORT) || 3000;
 const MAX_PLAYERS = 8;
@@ -49,7 +50,11 @@ function sendFile(req, res, file) {
     if (err || !st.isFile()) { res.writeHead(404); res.end('Not found'); return; }
     const ext = path.extname(file).toLowerCase();
     const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-cache' };
-    const wantsGzip = /\bgzip\b/.test(req.headers['accept-encoding'] || '') && /\.(js|css|html|svg|json)$/.test(ext);
+    if (file.startsWith(ASSETS)) {      // pictures and models are big and rarely change: browsers may keep them
+      headers['Cache-Control'] = 'public, max-age=604800'; headers.ETag = `"${st.size}-${Math.round(st.mtimeMs)}"`;
+      if (req.headers['if-none-match'] === headers.ETag) { res.writeHead(304, headers); res.end(); return; }
+    }
+    const wantsGzip = /\bgzip\b/.test(req.headers['accept-encoding'] || '') && /\.(js|css|html|svg|json|bin)$/.test(ext);
     if (!wantsGzip) { res.writeHead(200, headers); fs.createReadStream(file).pipe(res); return; }
     const hit = gzCache.get(file);
     if (hit && hit.mtimeMs === st.mtimeMs) {

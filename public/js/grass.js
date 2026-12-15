@@ -9,25 +9,29 @@ export const lawnTone = (x, z) => 0.5 + (vnoise(x * 0.035, z * 0.035) - 0.5) * 0
 export function createGrass({ track, rnd, area, holes }) {
   const C = track.cfg, { x0, x1, z0, z1 } = area, edge = C.halfWidth + C.kerbWidth, wo = C.wallOffset;
   // ----- height map
-  const W = 1024, H = 720, sx = (x1 - x0) / W, sz = (z1 - z0) / H, dist = new Float32Array(W * H).fill(99), R = 22;
-  for (let i = 0; i < track.n; i++) {
+  const W = 1024, H = 720, sx = (x1 - x0) / W, sz = (z1 - z0) / H, near = new Float32Array(W * H).fill(9801), R = 17, step = Math.max(1, Math.floor(0.8 / track.spacing));
+  for (let i = 0; i < track.n; i += step) {
     const a0 = Math.max(0, Math.floor((track.px[i] - R - x0) / sx)), a1 = Math.min(W - 1, Math.ceil((track.px[i] + R - x0) / sx));
     const b0 = Math.max(0, Math.floor((track.pz[i] - R - z0) / sz)), b1 = Math.min(H - 1, Math.ceil((track.pz[i] + R - z0) / sz));
     for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) {
-      const d = Math.hypot(x0 + (a + 0.5) * sx - track.px[i], z0 + (b + 0.5) * sz - track.pz[i]), k = b * W + a;
-      if (d < dist[k]) dist[k] = d;
+      const dx = x0 + (a + 0.5) * sx - track.px[i], dz = z0 + (b + 0.5) * sz - track.pz[i], d = dx * dx + dz * dz, k = b * W + a;
+      if (d < near[k]) near[k] = d;
     }
   }
   const data = new Uint8Array(W * H * 4);
   for (let b = 0; b < H; b++) for (let a = 0; a < W; a++) {
-    const k = b * W + a, d = dist[k], x = x0 + (a + 0.5) * sx, z = z0 + (b + 0.5) * sz, n = vnoise(x * 0.5, z * 0.5);
+    const k = b * W + a, d = Math.sqrt(near[k]), x = x0 + (a + 0.5) * sx, z = z0 + (b + 0.5) * sz, n = vnoise(x * 0.5, z * 0.5);
     let h = 0.5 + n * 0.16;
     if (d < edge + 0.25) h = 0;
     else if (d < wo - 0.25) h = 0.42 + (d - edge) * 0.09 + n * 0.34;
     else if (d < wo + 1.05) h = 0;
     else if (d < wo + 4.5) h += (1 - (d - wo - 1.05) / 3.45) * (0.35 + n * 0.4);
-    for (const o of holes) if (Math.hypot(x - o[0], z - o[1]) < o[2]) h = 0;
     data[k * 4] = Math.min(255, h * 170); data[k * 4 + 1] = Math.max(0, Math.min(255, lawnTone(x, z) * 255)); data[k * 4 + 3] = 255;
+  }
+  for (const [hx, hz, r] of holes) {                      // bare spots under pots, rocks and so on
+    for (let b = Math.max(0, Math.floor((hz - r - z0) / sz)); b <= Math.min(H - 1, (hz + r - z0) / sz); b++) for (let a = Math.max(0, Math.floor((hx - r - x0) / sx)); a <= Math.min(W - 1, (hx + r - x0) / sx); a++) {
+      if (Math.hypot(x0 + (a + 0.5) * sx - hx, z0 + (b + 0.5) * sz - hz) < r) data[(b * W + a) * 4] = 0;
+    }
   }
   const mask = new THREE.DataTexture(data, W, H, THREE.RGBAFormat); mask.magFilter = mask.minFilter = THREE.LinearFilter; mask.needsUpdate = true;
 

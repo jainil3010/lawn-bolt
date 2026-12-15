@@ -106,8 +106,11 @@ public/js/physics.js    car handling, jumps, flips and hit effects
 public/js/trackcore.js  track shape, ramps, dirt stretches, crate rows
 public/js/garden.js     the garden, track surface and props
 public/js/grass.js      the 3D grass blades that follow the camera
-public/js/textures.js   stone, dirt, wood, brick and leaves, all made in code
+public/js/assets.js     loads the photo surfaces, the sky photo and the garden objects
+public/js/textures.js   the surfaces still made in code: leaves, house wall, roof, ripples
 public/js/world.js      sky, sun and lights
+public/assets/          the photos and models (`@s` = smaller version for phones)
+tools/photos/           scripts that fetch the originals and shrink them
 public/js/car.js        the RC car model
 public/js/itemfx.js     how crates, puddles, darts and rings look
 public/js/main.js       game loop, camera, HUD, lobby and race flow
@@ -128,3 +131,19 @@ node tools/bot.js CODE   joins your room as an extra player that drives but uses
 
 - Each device simulates its own car and reports when it touches a puddle or dart; the server decides
   the result. It is made for playing with friends; it does not try to stop cheating.
+
+## Photos and models
+
+The stone, dirt, brick, wood, lawn and bark photos, the sky, and the duck, pot, gnome, watering can,
+hose, rocks and picnic table come from [Poly Haven](https://polyhaven.com). They are CC0: free for any
+use, no credit needed.
+
+To remake the small versions (needs Python with Pillow and numpy):
+
+```
+python tools/photos/fetch.py originals
+python tools/photos/convert.py originals public/assets
+node tools/photos/props.mjs originals public/assets
+```
+
+Browsers keep these files for a week. If you change one, raise `VER` in `public/js/assets.js`.

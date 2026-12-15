@@ -36,7 +36,8 @@ export class ItemFx {
       new THREE.MeshLambertMaterial({ map: tex, transparent: true, emissive: 0x2a6a88, emissiveIntensity: 0.6, depthWrite: false }), crates.length);
     this.crateMesh.frustumCulled = false; scene.add(this.crateMesh);
 
-    this.puddleMat = new THREE.MeshStandardMaterial({ color: 0x2c2110, roughness: 0.08, metalness: 0.55, transparent: true, opacity: 0.9, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
+    // its own, dimmer sky reflection: a puddle must stay dark or you cannot see it coming
+    this.puddleMat = new THREE.MeshStandardMaterial({ color: 0x0b0906, roughness: 0.16, metalness: 0, envMap: scene.environment, envMapIntensity: 0.22, transparent: true, opacity: 0.93, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
     const pts = [];
     for (let k = 0; k < 60; k++) { const a = k / 60 * Math.PI * 2, r = 2.1 + Math.sin(a * 3) * 0.3 + Math.sin(a * 5 + 1) * 0.22; pts.push(new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * r)); }
     this.puddleGeo = new THREE.ShapeGeometry(new THREE.Shape(pts)).rotateX(-Math.PI / 2);

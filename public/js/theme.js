@@ -1,12 +1,22 @@
-// The whole look of the game lives here: change these values to re-theme it.
-export const THEME = {
-  name: 'Sunny backyard',
-  sunDir: [0.528, 0.62, 0.384],        // towards the sun: same compass direction as in the sky photo, but lower for longer shadows
-  sunLight: { color: 0xffe9c9, intensity: 9 },
-  sky: { brightness: 3.6 },            // how bright the sky photo looks behind the garden
-  skyLight: 3.2,                       // how strongly the sky fills the shadows
-  fog: { color: 0xc9d5dc, light: [0.95, 1.05, 1.16], near: 150, far: 1700 },
-  exposure: 0.72,
+// Light and air of each place. Change these values to re-theme a map.
+//   sunDir: towards the main light.  sky: which backdrop and how bright it looks.
+//   skyLight: how strongly the surroundings fill the shadows.  fog.light: the fog colour when effects are on.
+export const PLACES = {
+  garden: {
+    sunDir: [0.528, 0.62, 0.384],      // same compass direction as in the sky photo, but lower for longer shadows
+    sunLight: { color: 0xffe9c9, intensity: 9 }, sky: 'photo', brightness: 3.6, skyLight: 3.2,
+    fog: { color: 0xc9d5dc, light: [0.95, 1.05, 1.16], near: 150, far: 1700 }, exposure: 0.72,
+  },
+  vegpatch: {
+    sunDir: [0.62, 0.4, 0.5],
+    sunLight: { color: 0xffb270, intensity: 9.5 }, sky: 'evening', brightness: 2.7, skyLight: 2.3,
+    fog: { color: 0xd9b48c, light: [1.5, 1.02, 0.66], near: 120, far: 1300 }, exposure: 0.78,
+  },
+  workshop: {
+    sunDir: [0.3, 1, 0.24],
+    sunLight: { color: 0xfff1dc, intensity: 5 }, sky: 'room', brightness: 1, skyLight: 0.5,
+    fog: { color: 0x6f6e6a, light: [0.3, 0.3, 0.29], near: 160, far: 1500 }, exposure: 0.8,
+  },
 };
 
 export const CAR_COLORS = [

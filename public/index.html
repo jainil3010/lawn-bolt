@@ -59,9 +59,10 @@
   <div id="menu" class="screen">
     <div class="panel">
       <h1 class="logo"><span>LAWN</span> BOLT</h1>
-      <p class="tag">RC car racing in the back garden. Grab crates, zap your friends.</p>
+      <p class="tag">Four RC cars, three tracks. Grab crates, zap your friends.</p>
       <label class="field"><span>Your name</span><input id="name" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Racer"></label>
-      <div class="field"><span>Car colour</span><div id="colors" class="swatches"></div></div>
+      <div class="field"><span>Your car</span><div class="carpick"></div></div>
+      <div class="field"><span>Colour</span><div id="colors" class="swatches"></div></div>
       <div class="row">
         <button id="btn-create" class="btn primary">Create a race</button>
       </div>
@@ -91,6 +92,10 @@
           <div id="share-url" class="url"></div>
           <button id="btn-copy" class="btn small">Copy link</button>
         </div>
+      </div>
+      <div class="choices">
+        <div><div class="label">Track</div><div id="maps" class="maps"></div><p id="map-note" class="hint"></p></div>
+        <div><div class="label">Your car</div><div class="carpick"></div></div>
       </div>
       <div class="row between">
         <div class="laps"><span class="label">Laps</span>
@@ -139,6 +144,7 @@
     </div>
   </div>
 
+  <div id="building" class="hidden"><b></b><span>Setting up the track&hellip;</span></div>
   <div id="rotate" class="hidden"><div><svg viewBox="0 0 64 64"><rect x="22" y="8" width="20" height="36" rx="4"/><path d="M12 50c8 8 26 9 38-2M50 48l1-9M50 48l-9 1"/></svg><p>Turn your phone sideways to race</p></div></div>
   <div id="toast" class="hidden"></div>
   <div id="fatal" class="screen hidden"><div class="panel"><h2>Connection lost</h2><p id="fatal-msg" class="msg">The game server stopped answering.</p><div class="row end"><button class="btn primary" onclick="location.reload()">Reload</button></div></div></div>

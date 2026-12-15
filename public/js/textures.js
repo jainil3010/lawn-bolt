@@ -87,6 +87,39 @@ export function ripples() {
   return build(256, 256, 7, (u, v, o) => { o.h = fbm(u, v, 5, 5, 3, 3); o.r = o.g = o.b = 1; o.s = 1; }).normalMap;
 }
 
+// floor of the workshop: power-floated concrete, worn smooth in places. worn: 0..1 how polished
+export function concrete(color = 0x9a978f, worn = 0.5) {
+  const A = hex(color), dark = hex(0x4a4742);
+  return build(512, 512, 5, (u, v, o) => {
+    const big = fbm(u, v, 3, 3, 4, 3), mid = fbm(u, v, 14, 14, 3, 11), fine = noise(u, v, 220, 220, 5), swirl = noise(u + big * 0.12, v, 34, 9, 8);
+    o.h = mid * 0.3 + fine * 0.12 + swirl * 0.08; set(o, A, 0.8 + big * 0.28 + (fine - 0.5) * 0.12 + (swirl - 0.5) * 0.06);
+    mix(o, dark, sm(0.58, 0.82, fbm(u, v, 5, 5, 4, 31)) * 0.3); o.s = lerp(0.78, 0.34, worn * sm(0.35, 0.62, big)) + mid * 0.1;
+  });
+}
+// short looped carpet
+export function carpet(color = 0x3c6a58) {
+  const A = hex(color);
+  return build(512, 512, 14, (u, v, o) => {
+    const x = u * 96, y = v * 96, r = Math.floor(y), fx = x + (r % 2) * 0.5, cx = Math.floor(fx), q = Math.hypot(fx - cx - 0.5, (y - r - 0.5) * 1.2), id = hash(cx % 96, r, 7), f = noise(u, v, 256, 256, 3);
+    const top = sm(0.62, 0.1, q); o.h = top * 0.8 + f * 0.3 + id * 0.25; set(o, A, (0.45 + top * 0.5 + f * 0.25) * (0.82 + id * 0.3) * (0.9 + fbm(u, v, 4, 4, 3, 9) * 0.25)); o.s = 0.97;
+  });
+}
+// wood shavings and dust over concrete
+export function sawdust() {
+  const A = hex(0xc9a26a), B = hex(0xe2c490), D = hex(0x8c6a3e);
+  return build(512, 512, 10, (u, v, o) => {
+    const f = noise(u, v, 190, 190, 3), c = fbm(u, v, 60, 24, 2, 5), b = fbm(u, v, 5, 5, 3, 12); o.h = f * 0.5 + c * 0.7; set(o, A, 0.8 + b * 0.3 + (f - 0.5) * 0.25); mix(o, B, sm(0.6, 0.75, c) * 0.8); mix(o, D, sm(0.42, 0.28, c) * 0.5); o.s = 0.95;
+  });
+}
+// painted building blocks (u: 4 blocks across, v: 8 courses)
+export function blockwork(color = 0xd8d6cc) {
+  const A = hex(color);
+  return build(512, 512, 14, (u, v, o) => {
+    const y = v * 8, r = Math.floor(y), x = u * 4 + (r % 2) * 0.5, c = Math.floor(x), e = Math.min((x - c) * 2, (1 - x + c) * 2, y - r, 1 - y + r), j = sm(0.02, 0.07, e), f = noise(u, v, 128, 128, 3), id = hash(c % 4, r, 2);
+    o.h = j * 0.6 + f * 0.22; set(o, A, (0.84 + id * 0.08 + f * 0.1) * (0.72 + j * 0.28)); mix(o, hex(0x8a8576), sm(0.55, 0.8, fbm(u, v, 3, 3, 4, 15)) * 0.22); o.s = 0.75;
+  });
+}
+
 // a spray of leaves on a clear background, used for trees, hedges and pot plants
 export function leafSpray(kind = 0) {
   const S = Math.max(256, 512 * SCALE), c = document.createElement('canvas'); c.width = c.height = S;

@@ -14,12 +14,10 @@ const ICONS = {
 export const iconSvg = item => `<svg viewBox="0 0 24 24">${ICONS[item]}</svg>`;
 
 export class ItemFx {
-  constructor(scene, track, crates, particles) {
-    this.scene = scene; this.track = track; this.crates = crates; this.fx = particles;
+  constructor(scene, particles) {
+    this.scene = scene; this.fx = particles; this.crates = [];
     this.ents = new Map();               // eid -> { eid, kind, owner, x, z, age, mesh }
     this.rings = [];
-    this.upAt = crates.map(() => 0);     // when each crate is back
-    this.scale = crates.map(() => 1);
     this.d = new THREE.Object3D();
 
     // battery crates: a see-through case with a lightning bolt on each side
@@ -32,12 +30,11 @@ export class ItemFx {
     for (const [x, y] of [[74, 20], [36, 70], [60, 70], [52, 108], [92, 56], [68, 56]]) g.lineTo(x, y);
     g.closePath(); g.fill(); g.stroke();
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-    this.crateMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.9, 1.9, 1.9),
-      new THREE.MeshLambertMaterial({ map: tex, transparent: true, emissive: 0x2a6a88, emissiveIntensity: 0.6, depthWrite: false }), crates.length);
-    this.crateMesh.frustumCulled = false; scene.add(this.crateMesh);
+    this.crateGeo = new THREE.BoxGeometry(1.9, 1.9, 1.9);
+    this.crateMat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, emissive: 0x2a6a88, emissiveIntensity: 0.6, depthWrite: false });
 
     // its own, dimmer sky reflection: a puddle must stay dark or you cannot see it coming
-    this.puddleMat = new THREE.MeshStandardMaterial({ color: 0x0b0906, roughness: 0.16, metalness: 0, envMap: scene.environment, envMapIntensity: 0.22, transparent: true, opacity: 0.93, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
+    this.puddleMat = new THREE.MeshStandardMaterial({ color: 0x0b0906, roughness: 0.16, metalness: 0, envMapIntensity: 0.22, transparent: true, opacity: 0.93, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
     const pts = [];
     for (let k = 0; k < 60; k++) { const a = k / 60 * Math.PI * 2, r = 2.1 + Math.sin(a * 3) * 0.3 + Math.sin(a * 5 + 1) * 0.22; pts.push(new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * r)); }
     this.puddleGeo = new THREE.ShapeGeometry(new THREE.Shape(pts)).rotateX(-Math.PI / 2);
@@ -46,6 +43,18 @@ export class ItemFx {
     this.dartMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.5, 0.5) });
     this.finMat = new THREE.MeshLambertMaterial({ color: 0xff5a2a });
     this.ringGeo = new THREE.TorusGeometry(1, 0.05, 8, 48).rotateX(Math.PI / 2);
+  }
+
+  // a new map: forget everything lying about and put the crates where this track has them
+  setTrack(track, crates) {
+    if (this.upAt) this.reset();
+    this.track = track; this.crates = crates;
+    this.upAt = crates.map(() => 0);     // when each crate is back
+    this.scale = crates.map(() => 1);
+    if (this.crateMesh) { this.scene.remove(this.crateMesh); this.crateMesh.dispose(); }
+    this.crateMesh = new THREE.InstancedMesh(this.crateGeo, this.crateMat, crates.length);
+    this.crateMesh.frustumCulled = false; this.scene.add(this.crateMesh);
+    this.puddleMat.envMap = this.scene.environment; this.puddleMat.needsUpdate = true;
   }
 
   up(i, now) { return now >= this.upAt[i]; }

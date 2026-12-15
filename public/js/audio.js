@@ -29,6 +29,8 @@ export class GameAudio {
     } catch { this.ctx = null; }
   }
 
+  setCar() {}
+  setMap() {}
   setMuted(m) {
     this.muted = m;
     try { localStorage.setItem('lb_muted', m ? '1' : '0'); } catch { /* private mode */ }

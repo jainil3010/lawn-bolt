@@ -84,6 +84,7 @@ export function createGrass({ track, rnd, area, holes }) {
       camera.getWorldDirection(dir); dir.y = 0; dir.normalize();
       const S = u.uC.value.z; u.uC.value.x = camera.position.x + dir.x * S * 0.36; u.uC.value.y = camera.position.z + dir.z * S * 0.36; u.uTime.value = time;
     },
+    dispose() { mask.dispose(); },
     setQuality(density, size) { g.instanceCount = Math.round(FULL * density); u.uC.value.z = size; },
   };
 }

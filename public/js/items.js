@@ -1,6 +1,6 @@
 // Power-up rules shared by the browser, the server and the computer drivers.
 // Pure logic: no three.js and no network code in here.
-import { trackPoint, nearest } from './trackcore.js';
+import { trackPoint, nearest, groundAt } from './trackcore.js';
 
 export const ITEMS = {
   turbo:  { name: 'Turbo Cell',    color: '#35c8ff', verb: '' },
@@ -30,15 +30,14 @@ export function cratePositions(track) {
   for (const m of track.cfg.crateRows) {
     for (const lat of [-4.4, -1.5, 1.5, 4.4]) {
       const s = m / track.spacing, p = trackPoint(track, s, lat);
-      out.push({ i: out.length, s, lat, x: p.x, z: p.z });
+      out.push({ i: out.length, s, lat, x: p.x, y: p.y, z: p.z });
     }
   }
   return out;
 }
 
 export function crateAt(crates, up, x, z, y) {
-  if (y > 3) return -1;
-  for (const c of crates) if (up(c.i) && Math.hypot(c.x - x, c.z - z) < RULES.crateRadius) return c.i;
+  for (const c of crates) if (Math.abs(y - c.y) <= 3 && up(c.i) && Math.hypot(c.x - x, c.z - z) < RULES.crateRadius) return c.i;
   return -1;
 }
 
@@ -53,6 +52,9 @@ export function rollItem(rank, total, rnd = Math.random) {
   return 'turbo';
 }
 
+// Height of whatever lies under a point: where a puddle comes to rest.
+export function floorAt(track, x, z) { const n = nearest(track, x, z); return groundAt(track, n.s, n.lat); }
+
 // A Zap Dart runs along the track and leans gently towards the next car ahead.
 export function makeDart(track, eid, owner, x, z) {
   const n = nearest(track, x, z);
@@ -60,7 +62,7 @@ export function makeDart(track, eid, owner, x, z) {
   placeDart(track, d);
   return d;
 }
-function placeDart(track, d) { const p = trackPoint(track, d.s, d.lat); d.x = p.x; d.z = p.z; d.h = p.h; }
+function placeDart(track, d) { const p = trackPoint(track, d.s, d.lat); d.x = p.x; d.y = p.y; d.z = p.z; d.h = p.h; }
 
 // cars: [{ id, x, z }]
 export function stepDart(track, d, dt, cars) {
@@ -82,7 +84,7 @@ export function stepDart(track, d, dt, cars) {
 
 // Does this thing touch the car? Jumping over it counts as a miss.
 export function touches(e, carId, x, z, y) {
-  if (y > 2) return false;
+  if (Math.abs(y - (e.y || 0)) > 2) return false;
   if (e.kind === 'dart') return e.owner !== carId && Math.hypot(e.x - x, e.z - z) < RULES.dartRadius;
   if (e.owner === carId && e.age < 1500) return false;      // time to drive clear of your own puddle
   return Math.hypot(e.x - x, e.z - z) < RULES.puddleRadius;

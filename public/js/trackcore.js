@@ -66,15 +66,67 @@ export function buildTrack(cfg) {
     while (dh < -Math.PI) dh += 2 * Math.PI;
     curv[i] = dh / (2 * spacing);        // >0 turns left
   }
-  return { n, px, pz, tx, tz, nx, nz, heading, curv, length, spacing, cfg };
+  const track = { n, px, pz, tx, tz, nx, nz, heading, curv, length, spacing, cfg };
+  // 5. height. Gaps begin and end exactly on a sample, so what you see is what you drive on
+  const snap = m => Math.round(m / spacing) * spacing;
+  track.gaps = (cfg.gaps || []).map(([a, b]) => ({ a: snap(a), b: snap(b) }));
+  const inside = (list, m) => (list || []).some(([a, b]) => m >= a && m <= b);
+  track.y = new Float32Array(n); track.kind = new Uint8Array(n); track.open = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const m = i * spacing;
+    track.y[i] = roadY(track, i);
+    track.kind[i] = inside(cfg.decks, m) ? 1 : inside(cfg.mounds, m) ? 2 : 0;      // 1: plank deck, 2: earth. Both are driveable from edge to edge
+    track.open[i] = track.gaps.some(g => m > g.a - spacing / 2 && m < g.b - spacing / 2) ? 1 : 0;      // no road between this sample and the next
+  }
+  return track;
 }
 
 const wrapM = (track, m) => ((m % track.length) + track.length) % track.length;
 
-// Height of the driving surface at sample s and lateral offset (0 except on ramps).
+// Height of the road itself at sample s: hills, bridges and bumps, carried straight across any gap.
+// cfg.heights: [distance, height] points, eased from one to the next. Two points at the same distance make a ledge.
+export function roadY(track, s) {
+  const c = track.cfg, H = c.heights, W = c.whoops;
+  if (!H && !W) return 0;
+  const m = wrapM(track, s * track.spacing);
+  let y = 0;
+  if (H) for (let k = 1; k < H.length; k++) {
+    const [a, ya, style] = H[k - 1], [b, yb] = H[k];
+    if (m < a || m >= b) continue;
+    const t = (m - a) / (b - a);
+    y = ya + (yb - ya) * (style === 'straight' ? t : t * t * (3 - 2 * t)); break;
+  }
+  if (W) for (const w of W) if (m > w.m && m < w.m + w.n * w.len) { const q = Math.sin(Math.PI * (m - w.m) / w.len); y += w.h * q * q; }
+  return y;
+}
+// The gap at this point of the lap, if there is one.
+export function gapAt(track, s) {
+  if (!track.gaps.length) return null;
+  const m = wrapM(track, s * track.spacing);
+  for (const g of track.gaps) if (m > g.a + 0.01 && m < g.b - 0.01) return g;
+  return null;
+}
+// Distance to the next gap ahead (Infinity if there is none on this track).
+export function toGap(track, s) {
+  let best = Infinity;
+  for (const g of track.gaps) best = Math.min(best, wrapM(track, g.a - s * track.spacing));
+  return best;
+}
+// Is the whole width good to drive on here (a deck or an earth bank, with no grass beside it)?
+export const kindAt = (track, s) => track.kind[((Math.round(s) % track.n) + track.n) % track.n];
+// Where a car is put back after a spell on its roof or in the water: never so close to a jump that it cannot get up to speed.
+export function safeSpot(track, s) {
+  const m = wrapM(track, s * track.spacing);
+  for (const g of track.gaps) if (m > g.a - RUN_UP && m < g.b + 1) return (g.a - RUN_UP) / track.spacing;
+  return s;
+}
+export const RUN_UP = 62, WATER = -1.2;      // metres of run-up; how far a car sinks
+
+// Height of the driving surface at sample s and lateral offset: the road, plus any ramp standing on it.
 export function groundAt(track, s, lat) {
+  if (gapAt(track, s)) return WATER;
   const r = rampAt(track, s, lat);
-  return r ? r.h * (wrapM(track, s * track.spacing) - r.m) / r.len : 0;
+  return roadY(track, s) + (r ? r.h * (wrapM(track, s * track.spacing) - r.m) / r.len : 0);
 }
 export function rampAt(track, s, lat) {
   const m = wrapM(track, s * track.spacing);
@@ -83,6 +135,7 @@ export function rampAt(track, s, lat) {
 }
 
 export function isDirt(track, s) {
+  const k = kindAt(track, s); if (k) return k === 2;
   const m = wrapM(track, s * track.spacing);
   for (const [a, b] of track.cfg.dirt) if (m >= a && m <= b) return true;
   return false;
@@ -121,7 +174,7 @@ export function trackPoint(track, s, lat = 0) {
   const z = track.pz[i0] + (track.pz[i1] - track.pz[i0]) * k;
   const nxv = track.nx[i0] + (track.nx[i1] - track.nx[i0]) * k;
   const nzv = track.nz[i0] + (track.nz[i1] - track.nz[i0]) * k;
-  return { x: x + nxv * lat, z: z + nzv * lat, h: track.heading[i0], i: i0 };
+  return { x: x + nxv * lat, z: z + nzv * lat, h: track.heading[i0], i: i0, y: track.y[i0] + (track.y[i1] - track.y[i0]) * k };
 }
 
 // Starting grid slot (0 = pole). Two columns, staggered, behind the line.
@@ -135,8 +188,10 @@ export function gridSlot(track, slot) {
 
 // Simple centre-line driver used by the computer cars, ?auto=1 and the test bot.
 // ai says what the car can do: { lat, latDirt, brake } (see cars.js).
-// Returns { steer, throttle, brake } for a car at (x,z,h) with forward speed vf.
+// Returns { steer, throttle, brake, jump } for a car at (x,z,h) with forward speed vf.
 export function autopilot(track, idx, x, z, h, vf, skill = 0.8, laneLat = 0, ai = { lat: 40, latDirt: 40, brake: 26 }) {
+  const gap = toGap(track, idx), jump = gap < RUN_UP + 8 || !!gapAt(track, idx);      // coming up to a gap: straight down the middle, flat out
+  if (jump) laneLat = Math.max(-3, Math.min(3, laneLat));
   const look = 7 + Math.abs(vf) * 0.35;
   const tp = trackPoint(track, idx + look / track.spacing, laneLat);
   let want = Math.atan2(tp.x - x, tp.z - z) - h;
@@ -160,5 +215,6 @@ export function autopilot(track, idx, x, z, h, vf, skill = 0.8, laneLat = 0, ai 
   let throttle = 0, brake = 0;
   if (vf < vTarget - 1) throttle = 1;
   else if (vf > vTarget + 2) brake = Math.min(1, (vf - vTarget) / 6);
-  return { steer, throttle, brake };
+  if (jump) { throttle = 1; brake = 0; }
+  return { steer, throttle, brake, jump };
 }

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import { makeBot, gridBot, botState, tickBot } from './bots.js';
-import { RULES, rollItem, makeDart, stepDart, cratePositions } from './public/js/items.js';
+import { RULES, rollItem, makeDart, floorAt, stepDart, cratePositions } from './public/js/items.js';
 import { carAt, clampCar } from './public/js/cars.js';
 import { clampMap, trackFor } from './public/js/maps.js';
 
@@ -302,6 +302,7 @@ function useItem(room, p) {
   const msg = { t: 'use', id: p.id, item };
   if (item === 'grease') {
     const e = { eid: room.nextEid++, kind: 'grease', owner: p.id, x: x - Math.sin(h) * 4.5, z: z - Math.cos(h) * 4.5, age: 0 };
+    e.y = floorAt(room.track, e.x, e.z);
     room.ents.push(e); Object.assign(msg, { eid: e.eid, x: e.x, z: e.z });
   } else if (item === 'dart') {
     const e = makeDart(room.track, room.nextEid++, p.id, x, z);

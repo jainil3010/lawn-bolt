@@ -7,14 +7,14 @@ const [onlyMap, onlyCar] = process.argv.slice(2);
 
 function laps(T, spec, skill, lane = 0) {
   const c = new CarSim(T, spec), g = gridSlot(T, 0); c.reset(g.x, g.z, g.h);
-  let t = 0, n = 0, off = 0, flips = 0, air = 0, top = 0, wasF = false, maxY = 0, t0 = 0; const times = [];
-  while (t < 260 && n < 4) {
+  let t = 0, n = 0, off = 0, flips = 0, wet = 0, air = 0, top = 0, wasF = false, maxY = 0, t0 = 0; const times = [];
+  while (t < Math.max(260, T.length / 6) && n < 4) {
     c.step(1 / 60, autopilot(T, c.idx, c.x, c.z, c.h, c.vf, skill, lane, spec.ai), null); t += 1 / 60;
     if (c.offroad) off++; if (c.air) air++; maxY = Math.max(maxY, c.y); top = Math.max(top, c.vf);
-    if (c.flipT > 0 && !wasF) flips++; wasF = c.flipT > 0;
+    if (c.flipT > 0 && !wasF) flips++; wasF = c.flipT > 0; wet = Math.max(wet, c.respawns);
     if (Math.floor(c.prog) > n) { n++; times.push((t - t0).toFixed(1)); t0 = t; }
   }
-  return `laps ${times.join(' ')} top ${top.toFixed(1)} grass ${(off / 60).toFixed(1)}s air ${(air / 60).toFixed(1)}s maxY ${maxY.toFixed(1)} flips ${flips}${n < 4 ? ' DID NOT FINISH' : ''}`;
+  return `laps ${times.join(' ')} top ${top.toFixed(1)} grass ${(off / 60).toFixed(1)}s air ${(air / 60).toFixed(1)}s maxY ${maxY.toFixed(1)} flips ${flips}${T.gaps.length ? ` splashes ${wet}` : ''}${n < 4 ? ' DID NOT FINISH' : ''}`;
 }
 
 MAPS.forEach((M, mi) => {

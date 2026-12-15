@@ -1,5 +1,5 @@
 // Runs a whole race over the network with one driving client and 7 computer cars, then
-// reports what the power-ups did:  node tools/racetest.js [map 0-2] [car 0-3]   (starts its own server on port 3900)
+// reports what the power-ups did:  node tools/racetest.js [map 0-3] [car 0-3]   (starts its own server on port 3900)
 process.env.PORT = '3900';
 const { started } = await import('../server.js');
 const port = await started;
@@ -9,7 +9,7 @@ const { MAPS, trackFor } = await import('../public/js/maps.js');
 const { CARS } = await import('../public/js/cars.js');
 const map = Number(process.argv[2]) || 0, car = Number(process.argv[3]) || 0;
 const { CarSim } = await import('../public/js/physics.js');
-const { ITEMS, cratePositions, crateAt, makeDart, stepDart, touches } = await import('../public/js/items.js');
+const { ITEMS, cratePositions, crateAt, makeDart, floorAt, stepDart, touches } = await import('../public/js/items.js');
 const T = trackFor(map), crates = cratePositions(T), sim = new CarSim(T, CARS[car].spec);
 const ws = new WebSocket(`ws://localhost:${port}`);
 const send = o => ws.send(JSON.stringify(o));
@@ -28,7 +28,7 @@ ws.on('message', d => {
   if (m.t === 'go') { t0 = Date.now(); t = t0; setInterval(tick, 50); }
   if (m.t === 'snap') for (const s of m.s) pos.set(s[0], { id: s[0], x: s[1], z: s[2] });
   if (m.t === 'crate') { inc('crate'); upAt[m.i] = Date.now() + m.ms; if (m.id === id) { item = m.item; itemT = Date.now(); } }
-  if (m.t === 'use') { inc('use ' + m.item); if (m.item === 'dart') ents.set(m.eid, makeDart(T, m.eid, m.id, m.x, m.z)); if (m.item === 'grease') ents.set(m.eid, { eid: m.eid, kind: 'grease', owner: m.id, x: m.x, z: m.z, age: 0 }); if (m.id === id && m.item === 'turbo') sim.apply('turbo'); }
+  if (m.t === 'use') { inc('use ' + m.item); if (m.item === 'dart') ents.set(m.eid, makeDart(T, m.eid, m.id, m.x, m.z)); if (m.item === 'grease') ents.set(m.eid, { eid: m.eid, kind: 'grease', owner: m.id, x: m.x, y: floorAt(T, m.x, m.z), z: m.z, age: 0 }); if (m.id === id && m.item === 'turbo') sim.apply('turbo'); }
   if (m.t === 'hit') { inc((m.blocked ? 'blocked ' : 'hit ') + m.item); ents.delete(m.eid); if (m.id === id) inc('client was hit'); if (m.by === id && m.id !== id) inc('client hit others'); if (m.id === id && !m.blocked) sim.apply(m.item); }
   if (m.t === 'results' && m.done && !done) {
     done = true; console.log(MAPS[map].name + ':', m.list.map(r => `${r.place}. ${r.name} (${cars.get(r.name)}) ${r.time === null ? 'DNF' : (r.time / 1000).toFixed(1)}`).join(' | ')); console.log(n);
@@ -48,4 +48,4 @@ function tick() {
   send({ t: 's', d: [sim.x, sim.z, sim.h, sim.vf, sim.steer, sim.prog, simT, sim.y, sim.pitch, sim.roll, sim.flags()] });
   if (!fin && sim.prog >= laps) { fin = true; send({ t: 'finish', time: now - t0, best: 30000 }); }
 }
-setTimeout(() => { console.log('timed out', n); process.exit(1); }, 170000);
+setTimeout(() => { console.log('timed out', n); process.exit(1); }, 230000);

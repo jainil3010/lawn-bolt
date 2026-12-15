@@ -65,7 +65,7 @@ export function tickBot(bot, dt, api) {
   }
 
   const inp = autopilot(track, s.idx, s.x, s.z, s.h, s.vf, bot.finished ? 0.4 : bot.skill, bot.lane, s.spec.ai);
-  if (bot.finished && s.vf > 16) inp.throttle = 0;
+  if (bot.finished && s.vf > 16 && !inp.jump) inp.throttle = 0;
   if (s.air) { inp.throttle = 1; inp.brake = 0; inp.steer = 0; }
 
   const steps = Math.round(dt / STEP);

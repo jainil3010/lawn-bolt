@@ -1,6 +1,6 @@
 // RC car physics: light, grippy on paving, loose on dirt, with jumps, air control and
 // flips. Runs at a fixed 60 Hz step (see main.js). The server uses it for its drivers too.
-import { nearest, trackPoint, groundAt, rampAt, isDirt } from './trackcore.js';
+import { nearest, trackPoint, groundAt, rampAt, isDirt, roadY, gapAt, kindAt, safeSpot } from './trackcore.js';
 import { CARS } from './cars.js';
 
 // The same for every car. What makes the cars different is in cars.js.
@@ -35,6 +35,8 @@ export class CarSim {
     this.idx = nr.s; this.lat = nr.lat;
     let frac = nr.s / this.track.n;
     if (frac > 0.5) frac -= 1;                  // on the grid we sit just behind the line
+    this.y = this.py = groundAt(this.track, nr.s, nr.lat); this.wetT = 0; this.planks = kindAt(this.track, nr.s) === 1;      // wetT: in the water, counting down to being put back
+    this.pushes = 0;
     this.lastFrac = ((nr.s / this.track.n) % 1 + 1) % 1;
     this.prog = frac;                           // laps completed (float); <0 before the line
     this.wrongWay = 0; this.wrongOn = false; this.wrongLeft = PHYS.wrongWaySecs; this.respawns = 0;
@@ -54,20 +56,21 @@ export class CarSim {
 
   flags() {
     return (this.boostT > 0 ? 1 : 0) | (this.stallT > 0 ? 2 : 0) | (this.jamT > 0 ? 4 : 0) |
-      (this.slowT > 0 ? 8 : 0) | (this.spinT > 0 ? 16 : 0) | (this.air ? 32 : 0);
+      (this.slowT > 0 ? 8 : 0) | (this.spinT > 0 ? 16 : 0) | (this.air ? 32 : 0) | (this.wetT > 0 ? 64 : 0);
   }
 
-  // Put the car back on the track, facing the right way, without changing its progress.
+  // Put the car back on the track, facing the right way. Close to a jump it goes back far enough for a run-up.
   recover() {
+    this.idx = safeSpot(this.track, this.idx);
     const p = trackPoint(this.track, this.idx, Math.max(-4, Math.min(4, this.lat)));
     this.x = this.px = p.x; this.z = this.pz = p.z; this.h = this.ph = p.h;
     this.y = this.py = groundAt(this.track, this.idx, this.lat);
-    this.vx = this.vz = this.vy = 0; this.pitch = this.roll = 0; this.flipT = this.spinT = 0; this.air = false;
+    this.vx = this.vz = this.vy = 0; this.pitch = this.roll = 0; this.flipT = this.spinT = 0; this.air = false; this.wetT = this.boostT = 0;
     this.vf = this.vl = 0; this.wrongWay = 0; this.wrongOn = false; this.wrongLeft = PHYS.wrongWaySecs;
   }
 
   flip() {
-    if (this.flipT > 0) return;
+    if (this.flipT > 0 || this.wetT > 0) return;
     this.flipT = PHYS.flipTime; this.spinT = 0; this.boostT = 0;
     this.flipDir = this.vl >= 0 ? -1 : 1;
   }
@@ -87,12 +90,12 @@ export class CarSim {
     const ds = steer - this.steer;
     this.steer += Math.sign(ds) * Math.min(Math.abs(ds), rate * dt);
 
-    const helpless = this.flipT > 0 || this.spinT > 0;
+    const helpless = this.flipT > 0 || this.spinT > 0 || this.wetT > 0;
     this.sliding = false; this.wheelspin = 0;
     this.motor += (throttle - this.motor) * (S.punch ? Math.min(1, S.punch * dt) : 1);
     if (helpless) {
       // sliding along out of control: keep the direction of travel, lose speed
-      const k = Math.exp(-(this.flipT > 0 ? 2.6 : 1.3) * dt);
+      const k = Math.exp(-(this.wetT > 0 ? 4 : this.flipT > 0 ? 2.6 : 1.3) * dt);
       this.vx *= k; this.vz *= k;
       if (this.spinT > 0) this.h += (4 * Math.PI / 1.2) * dt;            // two full turns, so it ends where it began
     } else if (this.air) {
@@ -172,8 +175,8 @@ export class CarSim {
     // --- ramps, jumps and landings
     let ground = groundAt(T, nr.s, nr.lat);
     if (ground - this.y > 0.75) {
-      const r = rampAt(T, nr.s, nr.lat);
-      if (Math.abs(this.lat - r.lat) > r.hw) {   // brushed the side: slide along it
+      const r = rampAt(T, nr.s, nr.lat);           // none: the end of a raised road
+      if (r && Math.abs(this.lat - r.lat) > r.hw) {   // brushed the side: slide along it
         const sgn = Math.sign(this.lat - r.lat), over = r.lat + sgn * (r.hw + 0.05) - nr.lat;
         const nxv = T.nx[nr.i], nzv = T.nz[nr.i], vn = this.vx * nxv + this.vz * nzv;
         this.x += nxv * over; this.z += nzv * over;
@@ -185,6 +188,8 @@ export class CarSim {
       nr = nearest(T, this.x, this.z, this.idx, 30);
       ground = Math.min(groundAt(T, nr.s, nr.lat), this.y + 0.75);
     }
+    // how fast the road itself rises or falls under the car (0 on flat ground)
+    const lift = gapAt(T, nr.s) || gapAt(T, this.idx) ? 0 : Math.max(-16, Math.min(16, (roadY(T, nr.s) - roadY(T, this.idx)) / dt));
     this.idx = nr.s; this.lat = nr.lat;
     const prevY = this.y;
     this.vy -= PHYS.gravity * dt;
@@ -194,16 +199,19 @@ export class CarSim {
       if (!this.air && fallY > ground + 0.25) { this.air = true; this.airT = 0; }
       if (this.air) this.airT += dt;
     } else {
-      const impact = -this.vy;
+      const impact = lift - this.vy;
       this.y = ground;
-      if (this.air) {
+      if (gapAt(T, nr.s)) {                                           // fell short of the far side
+        if (this.wetT <= 0) { this.wetT = 1.3; this.knock = impact; this.flipT = this.spinT = this.boostT = 0; this.roll = 0; this.vx *= 0.35; this.vz *= 0.35; }
+        this.air = false; this.vy = 0;
+      } else if (this.air) {
         this.air = false; this.landed = 0.3; this.knock = impact;
         const sp = Math.hypot(this.vx, this.vz);
         const slip = sp > 12 ? Math.abs(wrap(Math.atan2(this.vx, this.vz) - this.h)) : 0;
         if (this.flipT <= 0 && this.spinT <= 0 && (Math.abs(this.pitch) > S.tipAt || (slip > 0.9 && slip < 2.3))) this.flip();
-        this.vy = impact > 8 ? impact * 0.22 : 0;                     // a little bounce
+        this.vy = (impact > 8 ? impact * 0.22 : 0) + lift;                     // a little bounce
       } else {
-        this.vy = Math.max(0, Math.min(16, (ground - prevY) / dt));   // climbing a ramp builds up lift
+        this.vy = Math.max(Math.min(0, lift), Math.min(16, (ground - prevY) / dt));   // climbing a ramp builds up lift
       }
     }
     if (!this.air) {
@@ -217,8 +225,17 @@ export class CarSim {
       if (this.flipT <= 0) { this.flipT = 0; this.roll = 0; this.pitch = 0; this.h = T.heading[nr.i]; this.vx *= 0.3; this.vz *= 0.3; }
     }
 
-    const absLat = Math.abs(this.lat);
-    this.offroad = !this.air && absLat > C.halfWidth + C.kerbWidth + 0.3;
+    if (this.wetT > 0) { this.wetT -= dt; this.pitch += (0.3 - this.pitch) * Math.min(1, 5 * dt); if (this.wetT <= 0) { this.recover(); this.respawns++; } }
+
+    // a boost strip on the road gives a short push
+    if (T.cfg.pads && !this.air && !helpless) {
+      const m = (((this.idx * T.spacing) % T.length) + T.length) % T.length;
+      for (const p of T.cfg.pads) if (m > p.m && m < p.m + p.len && Math.abs(this.lat - p.lat) < p.hw + 0.8 && this.vx * T.tx[nr.i] + this.vz * T.tz[nr.i] > 2) { if (this.boostT <= 0) this.pushes++; this.boostT = Math.max(this.boostT, 0.55); }
+    }
+
+    const absLat = Math.abs(this.lat), kind = kindAt(T, this.idx);
+    this.planks = kind === 1;
+    this.offroad = !this.air && !kind && absLat > C.halfWidth + C.kerbWidth + 0.3;
     this.dirt = !this.offroad && isDirt(T, this.idx);
 
     // --- progress round the lap

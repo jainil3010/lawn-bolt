@@ -14,6 +14,8 @@ const COMMON = {
 // points: a closed loop. The start/finish line is at the first point, travelling towards the second.
 // ramps:  in units along the lap. They rise over `len`, then drop away. lat/hw = sideways position and half width.
 // dirt:   loose stretches (everything else is the hard surface). crateRows: distance along the lap.
+// heights, gaps, decks, whoops, mounds, pads: raised roads, holes in them, plank and earth stretches you can drive on
+// from edge to edge, rows of bumps, and strips that give you a push. See roadY() in trackcore.js.
 // ground: which sounds and dust the surfaces make.
 export const MAPS = [
   {
@@ -70,6 +72,34 @@ export const MAPS = [
       ],
       dirt: [[560, 640]],
       crateRows: [60, 225, 350, 480, 690, 880, 1040],
+    },
+  },
+  {
+    id: 'pond', name: 'Duck Pond', blurb: 'The long one. Over the bridge, then leap the gap in the jetty, or get wet.', place: 'pond',
+    ground: { road: 'stone', loose: 'dirt', off: 'grass', deck: 'planks' }, air: 'birds',
+    cfg: {
+      ...COMMON, samples: 1764,      // the same spacing as the shorter laps
+      points: [
+        [-40, -130], [30, -130], [100, -130], [170, -128], [212, -112], [232, -76], [214, -38], [206, -4], [228, 32], [234, 76], [212, 112], [168, 126], [126, 108], [92, 78],
+        [52, 62], [8, 66], [-36, 56], [-82, 64], [-118, 88], [-154, 118], [-196, 116], [-224, 84], [-226, 44], [-222, 12], [-200, -8], [-165, -12],
+        [-120, -12], [-60, -12], [0, -12], [60, -12], [110, -13], [150, -18], [170, -40], [154, -64], [115, -70],
+        [60, -70], [0, -70], [-60, -70], [-120, -70], [-176, -70], [-214, -78], [-228, -104], [-208, -126], [-170, -131], [-110, -130],
+      ],
+      ramps: [
+        { m: 118, len: 9, h: 1.6, lat: 3.4, hw: 2.8 },
+        { m: 1280, len: 10, h: 1.9, lat: 0, hw: 10.9 },     // the lip before the gap
+      ],
+      heights: [
+        [640, 0], [702, 6], [770, 6], [834, 0],                                             // the bridge
+        [1176, 0], [1238, 5], [1290, 5, 'straight'], [1316, 3.8], [1372, 3.8], [1428, 0],   // the broken jetty
+        [1578, 0], [1632, 5], [1662, 5], [1662, 0],                                         // the high road, which just stops
+      ],
+      gaps: [[1290, 1316]],
+      decks: [[640, 834], [1176, 1428], [1578, 1661]],
+      whoops: [{ m: 1722, n: 5, len: 15, h: 0.9 }], mounds: [[1718, 1801]],
+      pads: [{ m: 1246, len: 9, lat: 0, hw: 2.6 }, { m: 1596, len: 9, lat: -3.6, hw: 2.4 }],
+      dirt: [[380, 530], [860, 1090], [1661, 1960]],
+      crateRows: [70, 235, 420, 590, 736, 930, 1140, 1440, 1560, 1700, 1860, 2050],
     },
   },
 ];

@@ -56,7 +56,7 @@ export const CARS = [
   },
   {
     id: 'boulder', name: 'Boulder', kind: 'Monster truck', blurb: 'Heavy. Shoves the others aside and cuts across grass, but needs room to turn and stop.',
-    bars: { speed: 6, accel: 4, handling: 4, offroad: 10, weight: 10 }, drive: 'all', sound: 'diesel',
+    bars: { speed: 8, accel: 4, handling: 4, offroad: 10, weight: 10 }, drive: 'all', sound: 'diesel',
     spec: { ...BASE, maxSpeed: 42, accel: 28, brake: 37, coast: 3.5, punch: 6, steerIn: 5.2, steerOut: 9, yawMax: 2.6, grip: 5.4, gripSlide: 2.6, gripDirt: 4.4, gripGrass: 4.2, latLimit: 43, latLimitDirt: 42, latLimitGrass: 35, grassMax: 31, traction: [40, 34, 30], powerSlide: 0.15, trail: 0.12, tail: 0.2, push: 0.14, share: 0.16, scrub: 0.045, mass: 2.3, flipAt: 36, tipAt: 1.25, airPitch: 1.1, ai: { lat: 38, latDirt: 37, brake: 20 } },
   },
 ];

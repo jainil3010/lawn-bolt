@@ -10,7 +10,7 @@ import { nearest, gridSlot, autopilot, trackPoint, isDirt, roadY, gapAt, kindAt 
 import { CarSim } from './physics.js';
 import { CARS, MAX_TOP, carAt, clampCar } from './cars.js';
 import { MAPS, clampMap, trackFor } from './maps.js';
-import { ITEMS, RULES, cratePositions, crateAt, touches } from './items.js';
+import { ITEMS, SELF, RULES, ahead, lapSpot, cratePositions, crateAt, touches } from './items.js';
 import { ItemFx, iconSvg } from './itemfx.js';
 import { createWorld } from './world.js';
 import { loadAssets } from './assets.js';
@@ -59,9 +59,10 @@ const world = createWorld(renderer, assets, isMobile);
 let track = world.load(pick('map', clampMap)), crates = cratePositions(track);   // both change with the map, see useMap()
 const scene = world.scene;
 const camera = new THREE.PerspectiveCamera(60, 1, 0.5, 7000);
-const fx = new Particles(scene, 260), skids = new Skids(scene);
+const fx = new Particles(scene, 360), skids = new Skids(scene);
 const audio = new GameAudio(isMobile); audio.setMap(track.map);
 const itemFx = new ItemFx(scene, fx); itemFx.setTrack(track, crates);
+itemFx.sfx = (name, at) => audio.sfx(name, at);
 const input = new Input($('touch'));
 const net = new Net();
 
@@ -137,12 +138,12 @@ const G = {
   state: 'menu',            // menu | lobby | countdown | racing | finished | results | spectate
   myId: null, room: null, isHost: false, laps: 3, lan: [],
   results: [], resultsDone: false,
-  countdownEnd: 0, countShown: null, goAt: 0, lapStart: 0, lapsDone: 0, bestLap: null, finishTime: null,
+  countdownEnd: 0, countShown: null, goAt: 0, lapStart: 0, skipLap: false, lapsDone: 0, bestLap: null, finishTime: null,
   auto: params.get('auto') === '1', touch: params.get('touch') === '1' || isMobile,
   color: Math.max(0, Math.min(7, parseInt(store.get('lb_color', String(Math.floor(Math.random() * 8))), 10) || 0)),
   myPlace: 1, car: pick('car', clampCar), map: world.map, building: false,
 };
-const me = { sim: new CarSim(track, carAt(G.car).spec), car: createCar(G.car, CAR_COLORS[G.color].hex), inRace: false, braking: false, throttle: 0, simT: 1, sentT: 0, item: null, itemAt: 0, askedAt: 0, shieldUntil: 0, immuneUntil: 0, hitAsk: new Map(), shake: 0 };
+const me = { sim: new CarSim(track, carAt(G.car).spec), car: createCar(G.car, CAR_COLORS[G.color].hex), inRace: false, braking: false, throttle: 0, simT: 1, sentT: 0, item: null, uses: 0, itemAt: 0, askedAt: 0, shieldUntil: 0, immuneUntil: 0, hitAsk: new Map(), shake: 0 };
 scene.add(me.car.group);
 const onPole = () => { const g0 = gridSlot(track, 0); me.sim.reset(g0.x, g0.z, g0.h); };
 onPole();                                // the menu backdrop
@@ -289,20 +290,24 @@ const nameOf = id => (id === G.myId ? 'You' : (G.room && G.room.players.find(p =
 const spotOf = id => (id === G.myId ? pose : (remotes.get(id) || {}).cur);
 const rgbOf = item => { const c = new THREE.Color(ITEMS[item].color); return [c.r, c.g, c.b]; };
 
-function setItem(item) {
-  me.item = item; me.itemAt = performance.now();
-  const html = item ? iconSvg(item) : '';
+const tipShown = {};
+function setItem(item, uses = 1) {
+  me.item = item; me.uses = item ? uses : 0; me.itemAt = performance.now();
+  const html = item ? iconSvg(item) + (ITEMS[item].uses ? `<b class="uses">&times;${uses}</b>` : '') : '';
   for (const id of ['item-icon', 'touch-item']) { $(id).innerHTML = html; $(id).style.color = item ? ITEMS[item].color : ''; }
-  $('item-name').textContent = item ? ITEMS[item].name : '';
+  $('item-name').textContent = item ? ITEMS[item].name : ''; $('item-tip').textContent = item ? ITEMS[item].tip : '';
   $('item').classList.toggle('full', !!item); $('touch-item').classList.toggle('full', !!item);
 }
 function useItem() {
   if (!me.item || G.state !== 'racing') return;
+  if (me.item === 'spring' && (me.sim.wetT > 0 || me.sim.flipT > 0)) return;      // it would be wasted
   net.send({ t: 'use' });
-  setItem(null);               // the server confirms with a 'use' message
+  if (me.uses > 1) setItem(me.item, me.uses - 1); else setItem(null);               // the server confirms with a 'use' message, or gives it back with 'keep'
 }
+// a short tint over the whole picture: the power went off, or water on the lens
+function tint(kind) { const d = $('tint'); d.className = ''; void d.offsetWidth; d.className = kind; }
 function resetItems() {
-  itemFx.reset(); skids.clear(); setItem(null); $('feed').textContent = '';
+  itemFx.reset(); skids.clear(); setItem(null); $('feed').textContent = ''; $('tint').className = ''; G.skipLap = false; me.car.setGhost(false);
   me.shieldUntil = me.immuneUntil = me.askedAt = me.shake = 0; me.hitAsk.clear();
   for (const r of remotes.values()) r.shieldUntil = 0;
 }
@@ -322,29 +327,64 @@ function feed(by, id, item, blocked) {
 }
 net.on('crate', m => {
   itemFx.take(m.i, performance.now() + m.ms);
-  if (m.id === G.myId) { setItem(m.item); audio.sfx('pickup'); }
+  if (m.id !== G.myId) return;
+  setItem(m.item, m.n); audio.sfx('pickup');
+  // phones have no room for the name next to the button, so say what a new item does the first times
+  if (G.touch && (tipShown[m.item] = (tipShown[m.item] || 0) + 1) < 3) toast(`${ITEMS[m.item].name}: ${ITEMS[m.item].tip}`);
 });
+net.on('keep', m => { setItem(m.item, m.n); if (m.why) toast(m.why); });      // it could not be used just now
 net.on('use', m => {
-  const p = spotOf(m.id), mine = m.id === G.myId;
-  if (mine || p) audio.sfx(m.item, mine ? null : p);
-  if (m.item === 'grease') itemFx.addPuddle(m, m.id);
-  else if (m.item === 'dart') itemFx.addDart(m, m.id);
-  else if (m.item === 'bubble') { const o = mine ? me : remotes.get(m.id); if (o) o.shieldUntil = performance.now() + RULES.bubbleMs; }
-  else if (m.item === 'turbo') { if (mine) me.sim.apply('turbo'); }
-  else if (p) itemFx.ring(p.x, p.y || 0, p.z, ITEMS[m.item].color, m.item === 'pulse' ? RULES.pulseRadius : 9, m.item === 'pulse' ? 0.7 : 0.45);
+  const p = spotOf(m.id), mine = m.id === G.myId, o = mine ? me : remotes.get(m.id);
+  if (m.item === 'swap' && m.at) swapped(m); else if (mine || p) audio.sfx(m.item, mine ? null : p);
+  if (m.eid) itemFx.add(m, mine);
+  else if (m.item === 'bubble') { if (o) o.shieldUntil = performance.now() + RULES.bubbleMs; }
+  else if (SELF.has(m.item)) {
+    if (mine) me.sim.apply(m.item);
+    if (p && m.item === 'spring') { itemFx.ring(p.x, (p.y || 0) - 0.5, p.z, ITEMS.spring.color, 4.5, 0.35); itemFx.burst(p.x, (p.y || 0) + 0.3, p.z, [0.8, 0.7, 0.55], 14, 6); }
+    if (p && m.item === 'ghost') itemFx.burst(p.x, (p.y || 0) + 1.2, p.z, [0.85, 0.92, 1], 26, 6);
+    if (p && m.item === 'rocket') { itemFx.burst(p.x, (p.y || 0) + 0.8, p.z, [1, 0.6, 0.2], 24, 9); if (mine) me.shake = 0.5; }
+  } else if (p) itemFx.ring(p.x, p.y || 0, p.z, ITEMS[m.item].color, m.item === 'pulse' ? RULES.pulseRadius : 9, m.item === 'pulse' ? 0.7 : 0.45);
+  if (m.item === 'bomb' && m.on === G.myId) audio.sfx('warn');
 });
+// Two cars trade places. m.at: where each of them is now, [x, z, h, speed, progress, y]
+function swapped(m) {
+  for (const key in m.at) {
+    const id = Number(key), at = m.at[key], from = spotOf(id);
+    for (const [x, y, z] of [[from ? from.x : at[0], from ? from.y || 0 : at[5], from ? from.z : at[1]], [at[0], at[5], at[1]]]) itemFx.ring(x, y, z, ITEMS.swap.color, 5, 0.5);
+    if (id === G.myId) {
+      if (G.state === 'racing') {
+        me.sim.warp(at); acc = 0; cam.snap = true; me.shake = 0.5; tint('flash');
+        if (Math.floor(me.sim.prog) > G.lapsDone) G.skipLap = true;              // carried over the line: not a real lap time
+      }
+      net.send({ t: 'warped' }); audio.sfx('swap');
+    } else {
+      const r = remotes.get(id); if (!r) continue;
+      r.buf.length = 0; r.lx = r.lz = undefined; r.slip = 0;
+      Object.assign(r.cur, { x: at[0], z: at[1], h: at[2], v: at[3], prog: at[4], y: at[5], pitch: 0, roll: 0 });
+      if (!m.at[G.myId]) audio.sfx('swap', r.cur);
+    }
+  }
+}
+net.on('gone', m => { const e = itemFx.ents.get(m.eid); if (e) itemFx.burst(e.x, e.y, e.z, [0.7, 0.7, 0.7], 6, 4); itemFx.remove(m.eid); });
+net.on('bomb', m => { const e = itemFx.ents.get(m.eid); if (e) { e.on = m.on; e.heldMs = 0; } const p = spotOf(m.on), mine = m.on === G.myId; if (mine || p) audio.sfx('block', mine ? null : p, 0.6); });
+net.on('boom', m => { itemFx.remove(m.eid); itemFx.boom(m.x, m.y, m.z, 1.3); audio.sfx('boom', m); if (me.inRace && Math.hypot(m.x - pose.x, m.z - pose.z) < 45) me.shake = Math.max(me.shake, 0.6); });
 net.on('hit', m => {
   const p = spotOf(m.id), mine = m.id === G.myId;
   if (m.eid) itemFx.remove(m.eid);
   const o = mine ? me : remotes.get(m.id);
   if (m.blocked && o) o.shieldUntil = 0;
-  if (p) { itemFx.burst(p.x, (p.y || 0) + 1.2, p.z, rgbOf(m.blocked ? 'bubble' : m.item), 22, 10); itemFx.ring(p.x, p.y || 0, p.z, ITEMS[m.blocked ? 'bubble' : m.item].color, 6, 0.4); }
-  if (mine || p) audio.sfx(m.blocked ? 'block' : 'hit', mine ? null : p);
+  const shown = m.blocked ? 'bubble' : m.item, at = mine ? null : p;
+  if (p && (m.blocked || m.item !== 'swap')) {
+    if (!m.blocked && m.item === 'fake') itemFx.boom(p.x, p.y || 0, p.z);
+    else if (!m.blocked && m.item === 'balloon') itemFx.splat(p.x, p.y || 0, p.z);
+    else { itemFx.burst(p.x, (p.y || 0) + 1.2, p.z, rgbOf(shown), 22, 10); itemFx.ring(p.x, p.y || 0, p.z, ITEMS[shown].color, 6, 0.4); }
+  }
+  if (mine || p) { if (m.blocked) audio.sfx('block', at); else if (m.item !== 'swap') audio.sfx({ fake: 'boom', balloon: 'splat', drone: 'zap', cut: 'cut', marbles: 'marbles' }[m.item] || 'hit', at); }
   if (mine) {
     me.immuneUntil = performance.now() + (m.blocked ? 600 : RULES.immuneMs);
-    if (!m.blocked) { me.sim.apply(m.item); me.shake = 1; }
+    if (!m.blocked && m.item !== 'swap') { me.sim.apply(m.item); me.shake = m.item === 'cut' ? 0.2 : 1; if (m.item === 'cut') tint('dark'); if (m.item === 'balloon') tint('wet'); }
   }
-  feed(m.by, m.id, m.item, m.blocked);
+  if (m.item !== 'cut' || mine || m.by === G.myId) feed(m.by, m.id, m.item, m.blocked);      // a Power Cut hits many cars at once
 });
 input.onItem = useItem;
 input.onReset = () => { if (G.state === 'racing' && me.sim.flipT <= 0 && me.sim.spinT <= 0) me.sim.recover(); };
@@ -523,11 +563,12 @@ function tickCountdown(now) {
 function onLap(now) {
   const lapTime = now - G.lapStart;
   G.lapStart = now;
-  if (G.bestLap === null || lapTime < G.bestLap) G.bestLap = lapTime;
+  if (!G.skipLap && (G.bestLap === null || lapTime < G.bestLap)) G.bestLap = lapTime;
+  G.skipLap = false;
   if (G.lapsDone >= G.laps) {
     G.finishTime = now - G.goAt;
     G.state = 'finished'; setItem(null);
-    net.send({ t: 'finish', time: Math.round(G.finishTime), best: Math.round(G.bestLap) });
+    net.send({ t: 'finish', time: Math.round(G.finishTime), best: G.bestLap === null ? null : Math.round(G.bestLap) });
     banner('FINISH!');
     audio.sfx('finish');
     setTimeout(() => { updateOverlays(); renderResults(); }, 1400);
@@ -668,7 +709,7 @@ function chaseCamera(p, dt, time) {
   const lh = p.flags & 16 ? cam.heading : p.h;
   _v.set(p.x + Math.sin(lh) * 5, 1.5 + cam.floor + cam.y * 0.9 + tall * 0.7, p.z + Math.cos(lh) * 5);
   camera.lookAt(_v);
-  const fov = (portrait ? 74 : 58) + sn * 14 + (p.flags & 1 ? 12 : 0);
+  const fov = (portrait ? 74 : 58) + sn * 14 + (p.flags & 257 ? 12 : 0);
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * (1 - Math.exp(-4 * dt)); camera.updateProjectionMatrix(); }
 }
 
@@ -716,7 +757,7 @@ function drawMinimap() {
     mctx.beginPath(); mctx.arc(x * s + ox, z * s + oz, r, 0, 6.3); mctx.fillStyle = col; mctx.fill();
     mctx.lineWidth = 2.5; mctx.strokeStyle = '#1b1230'; mctx.stroke();
   };
-  for (const r of remotes.values()) if (r.racing) dot(r.cur.x, r.cur.z, '#' + CAR_COLORS[r.color].hex.toString(16).padStart(6, '0'), 7);
+  for (const r of remotes.values()) if (r.racing && !(r.cur.flags & 128)) dot(r.cur.x, r.cur.z, '#' + CAR_COLORS[r.color].hex.toString(16).padStart(6, '0'), 7);
   if (me.inRace) dot(pose.x, pose.z, '#' + CAR_COLORS[G.color].hex.toString(16).padStart(6, '0'), 9);
 }
 
@@ -770,7 +811,7 @@ function stepLocal(now) {
   }
   me.braking = inp.brake > 0 && sim.vf > 1; me.throttle = inp.throttle;
   const others = [];
-  for (const r of remotes.values()) if (r.racing && r.buf.length) others.push(r.cur);
+  for (const r of remotes.values()) if (r.racing && r.buf.length && !(r.cur.flags & 384)) others.push(r.cur);      // not ghosts and rockets
   const wasAir = sim.air, wasBump = sim.bump + sim.wallHit, wasFlip = sim.flipT, spawns = sim.respawns;
   const wasWet = sim.wetT > 0, pushes = sim.pushes;
   sim.step(STEP, inp, others);
@@ -786,7 +827,7 @@ function stepLocal(now) {
       const c = crateAt(crates, i => itemFx.up(i, now), sim.x, sim.z, sim.y);
       if (c >= 0) { me.askedAt = now; net.send({ t: 'crate', i: c }); }
     }
-    if (now > me.immuneUntil) for (const e of itemFx.ents.values()) {
+    if (now > me.immuneUntil && !(sim.flags() & 384)) for (const e of itemFx.ents.values()) {
       if (touches(e, G.myId, sim.x, sim.z, sim.y) && now - (me.hitAsk.get(e.eid) || 0) > 300) { me.hitAsk.set(e.eid, now); net.send({ t: 'hit', eid: e.eid }); }
     }
     if (G.auto && me.item && now - me.itemAt > 1500) useItem();
@@ -827,13 +868,14 @@ function updateHud(now, dt) {
     setText('pos-n', String(G.myPlace)); setText('pos-suffix', suffix(G.myPlace)); setText('pos-of', '/ ' + total);
     setText('lap-n', String(Math.max(1, Math.min(G.laps, G.lapsDone + 1)))); setText('lap-of', '/' + G.laps);
     setText('best', 'BEST ' + fmt(G.bestLap));
-    // a dart running up behind us
-    let close = false;
-    if (racing) for (const e of itemFx.ents.values()) if (e.kind === 'dart' && e.owner !== G.myId) {
-      let d = (me.sim.idx - e.s) % track.n; if (d < 0) d += track.n;
-      if (d * track.spacing < 80) close = true;
+    // something is coming for us
+    let say = '', calm = false;
+    if (racing) for (const e of itemFx.ents.values()) {
+      if (e.kind === 'bomb' && e.on === G.myId) { say = `BOMB ON YOU! BUMP SOMEONE  ${Math.max(1, Math.ceil((RULES.fuseMs - e.age) / 1000))}`; calm = true; break; }
+      if (e.kind === 'drone' && e.target === G.myId && e.owner !== G.myId) { if (e.hover > 0) say = 'DRONE ABOVE YOU'; else if (!say && Math.abs(ahead(track, e.s, me.sim.idx)) < 220) say = 'DRONE COMING'; }
+      if ((e.kind === 'dart' || e.kind === 'ball') && e.owner !== G.myId && !say) { const d = ahead(track, e.s, me.sim.idx); if (d > 0 && d < (e.kind === 'dart' ? 80 : 45)) say = e.kind === 'dart' ? 'DART BEHIND YOU' : 'BALL BEHIND YOU'; }
     }
-    show($('incoming'), close); if (close) audio.sfx('warn');
+    setText('incoming', say); show($('incoming'), !!say); if (say && !calm) audio.sfx('warn');      // a bomb ticks by itself
   }
   mmTick -= dt;
   if (mmTick <= 0) { mmTick = 0.1; drawMinimap(); }
@@ -889,6 +931,7 @@ function frameBody(now) {
   me.car.shield = now < me.shieldUntil;
   pose.road = roadY(track, sim.idx); pose.floor = overGap(sim.idx) ? pose.y : pose.road; pose.planks = sim.planks;
   pose.v = simulate ? sim.vf : 0; pose.steer = sim.steer; pose.braking = me.braking; pose.offroad = sim.offroad; pose.spin = simulate ? sim.wheelspin : 0; pose.tall = G.car === 3 ? 1 : 0;
+  me.car.setGhost(simulate && sim.ghostT > 0);
   if (me.car.group.visible) updateCar(me.car, pose, dt);
 
   let leader = null;
@@ -897,7 +940,7 @@ function frameBody(now) {
     const vis = s === 'lobby' || r.racing;
     // a car sitting right on the camera (tailgating you) would fill the screen, so hide it there
     const dCam = Math.hypot(r.cur.x - camera.position.x, r.cur.z - camera.position.z);
-    r.car.group.visible = vis && (dCam > 5.4 || s === 'lobby' || !me.inRace);
+    r.car.group.visible = vis && (dCam > 5.4 || s === 'lobby' || !me.inRace) && !(r.racing && r.cur.flags & 128);      // ghosts cannot be seen
     r.car.shield = now < r.shieldUntil;
     if (vis) {
       const on = r.racing ? nearest(track, r.cur.x, r.cur.z, r.cur.prog * track.n, 30) : null;
@@ -918,7 +961,7 @@ function frameBody(now) {
   // tyre marks. How far a remote car slides is worked out from the way it moves against the way it points
   const groundOf = p => track.map.ground[p.planks ? 'deck' : p.offroad ? 'off' : p.dirt ? 'loose' : 'road'];
   if (simulate) skids.track(me.car, pose, sim.vl, groundOf(pose), time);
-  for (const r of remotes.values()) if (r.racing && r.buf.length && dt > 0) {
+  for (const r of remotes.values()) if (r.racing && r.buf.length && dt > 0 && !(r.cur.flags & 128)) {
     const c = r.cur, vx = (c.x - (r.lx ?? c.x)) / dt, vz = (c.z - (r.lz ?? c.z)) / dt, side = vx * Math.cos(c.h) - vz * Math.sin(c.h);
     r.lx = c.x; r.lz = c.z; r.slip = Math.hypot(vx, vz) > 120 ? 0 : (r.slip || 0) + (side - (r.slip || 0)) * (1 - Math.exp(-12 * dt));
     skids.track(r.car, c, r.slip, groundOf(c), time);
@@ -930,6 +973,10 @@ function frameBody(now) {
     const dust = DUST[track.map.ground.loose], turf = DUST[track.map.ground.off];
     const puff = (p, vl, off, dirt) => {
       const sp = Math.abs(p.v), f = p.flags || 0;
+      if (f & 256 && Math.hypot(p.x - camera.position.x, p.z - camera.position.z) < 120) for (let k = 0; k < 2; k++) {      // fire and smoke behind a rocket
+        const bs = Math.sin(p.h), bc = Math.cos(p.h), q = 2.6 + Math.random() * 2.2, hot = Math.random() < 0.6;
+        if (Math.random() < dt * 60) fx.emit(p.x - bs * q, (p.y || 0) + 3 + (Math.random() - 0.5) * 0.4, p.z - bc * q, bs * sp * 0.35, 0.3, bc * sp * 0.35, hot ? 0.5 : 0.8, hot ? 0.22 : 0.55, ...(hot ? [1, 0.5 + Math.random() * 0.3, 0.1, 0.9] : [0.85, 0.85, 0.85, 0.28]));
+      }
       if (f & 32 || Math.hypot(p.x - camera.position.x, p.z - camera.position.z) > 70) return;
       const dusty = ((off && turf) || dirt) && sp > 7, smoky = !dusty && (Math.abs(vl) > 4.5 || f & 16 || p.spin > 0.4) && (sp > 6 || p.spin > 0.4);
       const side = Math.random() < 0.5 ? 1.3 : -1.3, s = Math.sin(p.h), c = Math.cos(p.h);
@@ -941,16 +988,16 @@ function frameBody(now) {
       if (f & 8 && Math.random() < dt * 26) fx.emit(p.x + (Math.random() - 0.5) * 3, py + 0.4, p.z + (Math.random() - 0.5) * 3, 0, 2, 0, 0.35, 0.4, 0.65, 0.45, 1, 0.8);
     };
     if (simulate) puff(pose, sim.vl, sim.offroad, sim.dirt);
-    for (const r of remotes.values()) if (r.racing && r.buf.length) puff(r.cur, r.slip || 0, r.cur.offroad, r.cur.dirt);
+    for (const r of remotes.values()) if (r.racing && r.buf.length && !(r.cur.flags & 128)) puff(r.cur, r.slip || 0, r.cur.offroad, r.cur.dirt);
   }
-  // crates, puddles and darts move even while you are only watching
+  // crates, traps and darts move even while you are only watching
   itemAcc = Math.min(0.25, itemAcc + simDt);
   if (itemAcc >= STEP) {
-    const cars = [...remotes.values()].filter(r => r.racing).map(r => ({ id: r.id, x: r.cur.x, z: r.cur.z }));
-    if (me.inRace) cars.push({ id: G.myId, x: pose.x, z: pose.z });
+    const cars = [...remotes.values()].filter(r => r.racing).map(r => ({ id: r.id, x: r.cur.x, z: r.cur.z, s: lapSpot(track, r.cur.prog) }));
+    if (me.inRace) cars.push({ id: G.myId, x: pose.x, z: pose.z, s: me.sim.idx });
     while (itemAcc >= STEP) { itemFx.step(STEP, cars); itemAcc -= STEP; }
   }
-  itemFx.draw(dt, time, now);
+  itemFx.draw(dt, time, now, spotOf);
   fx.update(dt, renderer.domElement.height);
 
   // camera

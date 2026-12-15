@@ -15,6 +15,12 @@ function common() {
     blobTex: new THREE.CanvasTexture(c), pennant, whip: new THREE.CylinderGeometry(0.012, 0.022, 2.5, 8).translate(0, 1.25, 0), bubble: new THREE.SphereGeometry(3.1, 40, 28),
     flame: new THREE.ConeGeometry(0.26, 1.7, 14).rotateX(-Math.PI / 2).translate(0, 0, -0.85),
     flameMat: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.8, 3.2, 6), transparent: true, opacity: 0.8, depthWrite: false }),
+    // see-through, for your own car while you are a ghost
+    ghostMat: new THREE.MeshStandardMaterial({ color: 0xdfeeff, transparent: true, opacity: 0.2, roughness: 0.2, metalness: 0, emissive: 0x7fa8d8, emissiveIntensity: 0.25, depthWrite: false }),
+    // the rocket strapped on for a Rocket Ride
+    tube: new THREE.CylinderGeometry(0.42, 0.42, 2.5, 20).rotateX(Math.PI / 2), nose: new THREE.ConeGeometry(0.42, 0.9, 20).rotateX(Math.PI / 2).translate(0, 0, 1.7), bell: new THREE.CylinderGeometry(0.24, 0.4, 0.4, 16, 1, true).rotateX(Math.PI / 2).translate(0, 0, -1.4),
+    fin: new THREE.BoxGeometry(1.5, 0.07, 0.7).translate(0, 0, -0.95), blast: new THREE.ConeGeometry(0.34, 2, 18).rotateX(-Math.PI / 2).translate(0, 0, -2.5), core: new THREE.ConeGeometry(0.18, 1.1, 14).rotateX(-Math.PI / 2).translate(0, 0, -2.05),
+    tubeMat: new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.3 }), noseMat: new THREE.MeshStandardMaterial({ color: 0xe03a2a, roughness: 0.3 }), blastMat: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.55, 0.04), transparent: true, opacity: 0.7, depthWrite: false }), coreMat: new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3.2, 1), transparent: true, opacity: 0.9, depthWrite: false }),
     bubbleMat: new THREE.MeshPhysicalMaterial({ color: 0x9fffe0, transparent: true, opacity: 0.12, roughness: 0.03, metalness: 0, iridescence: 1, iridescenceIOR: 1.35, envMapIntensity: 1.5, depthWrite: false }),
   };
   return shared;
@@ -57,11 +63,14 @@ export function createCar(type, colorHex) {
   // power-up effects carried by the car
   const bubble = new THREE.Mesh(A.bubble, A.bubbleMat); bubble.position.y = 1.2; bubble.visible = false; tilt.add(bubble);
   const flames = K.flames.map(p => { const f = new THREE.Mesh(A.flame, A.flameMat); f.position.set(...p); if (K.flameUp) f.rotation.x = 1.1; f.visible = false; tilt.add(f); return f; });
+  const rocket = new THREE.Group(); rocket.position.set(0, K.tagY * 0.72, -0.2); rocket.visible = false; tilt.add(rocket);
+  put(rocket, A.tube, A.tubeMat, true); put(rocket, A.nose, A.noseMat, true); put(rocket, A.bell, 'dark'); put(rocket, A.fin, A.noseMat); put(rocket, A.fin, A.noseMat).rotation.z = Math.PI / 2;
+  const blast = new THREE.Mesh(A.blast, A.blastMat); rocket.add(blast, new THREE.Mesh(A.core, A.coreMat));
   // cheap blob shadow, shown when real shadows are off
   const blob = new THREE.Mesh(new THREE.PlaneGeometry(4, 5.6), new THREE.MeshBasicMaterial({ map: A.blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }));
   blob.rotation.x = -Math.PI / 2; blob.position.y = 0.02; blob.visible = false; group.add(blob);
 
-  const car = { type, ride: K.ride, tagY: K.tagY, group, tilt, chassis, whip, bubble, flames, wheels, dirt, fine, blob, tag: null, shield: false, roll: 0, pitch: 0, lastV: 0, lastH: 0, latG: 0, squat: 0, squatV: 0, lastY: 0, lastVy: 0, t: Math.random() * 9 };
+  const car = { type, ride: K.ride, tagY: K.tagY, group, tilt, chassis, whip, bubble, rocket, blast, flames, ghost: false, wheels, dirt, fine, blob, tag: null, shield: false, roll: 0, pitch: 0, lastV: 0, lastH: 0, latG: 0, squat: 0, squatV: 0, lastY: 0, lastVy: 0, t: Math.random() * 9 };
   car.setColor = hex => { paint.color.set(hex); plainPaint.color.set(hex); };
   car.setBrake = on => brakeMat.color.setRGB(on ? 3.2 : 0.55, on ? 0.12 : 0.04, on ? 0.08 : 0.03);
   car.setName = name => {
@@ -75,6 +84,15 @@ export function createCar(type, colorHex) {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, fog: false, toneMapped: false })); sp.scale.set(4.4, 1.1, 1); sp.position.y = K.tagY; group.add(sp); car.tag = sp;
   };
   car.dispose = () => { car.setName(null); paint.dispose(); plainPaint.dispose(); brakeMat.dispose(); blob.material.dispose(); blob.geometry.dispose(); };
+  // draw the whole car see-through, and back again
+  car.setGhost = on => {
+    if (on === car.ghost) return; car.ghost = on;
+    for (const top of [chassis, ...tilt.children]) top.traverse(o => {
+      if (!o.isMesh || o === bubble || flames.includes(o)) return;
+      if (on && !o.userData.solid) { o.userData.solid = [o.material, o.castShadow]; o.material = A.ghostMat; o.castShadow = false; }
+      else if (!on && o.userData.solid) { [o.material, o.castShadow] = o.userData.solid; o.userData.solid = null; }
+    });
+  };
   car.setBrake(false);
   return car;
 }
@@ -122,5 +140,6 @@ export function updateCar(car, pose, dt, far = false) {
   for (const o of car.fine) o.visible = !far;                     // small parts cannot be seen from far away
   car.bubble.visible = car.shield;
   if (car.shield) { const b = 1 + Math.sin(car.t * 5) * 0.03; car.bubble.scale.set(0.95 * b, 0.85 * b, 1.1 * b); }
+  car.rocket.visible = !!(flags & 256); if (car.rocket.visible) car.blast.scale.set(1, 1, 0.8 + Math.random() * 0.5);
   for (const f of car.flames) { f.visible = !!(flags & 1); if (f.visible) f.scale.set(1, 1, 0.75 + Math.random() * 0.6); }
 }

@@ -263,7 +263,7 @@ function recordFinish(room, player, time, best) {
 }
 
 // ---------- power-ups: the server decides who gets what and who is hit ----------
-const canPlay = (room, p) => room && room.state === 'racing' && p.racing && !p.finished && p.s;
+const canPlay = (room, p) => room && p && room.state === 'racing' && p.racing && !p.finished && p.s;
 // everyone still racing, leader first
 const standings = room => [...room.players.values()].filter(p => canPlay(room, p)).sort((a, b) => b.s[5] - a.s[5]);
 

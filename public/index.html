@@ -20,6 +20,7 @@
 
   <!-- in-race HUD -->
   <div id="hud" class="hidden">
+    <div id="tint"></div>
     <div id="hud-left">
       <div id="hud-pos"><span id="pos-n">1</span><span id="pos-suffix">st</span><span id="pos-of">/ 1</span></div>
       <div id="hud-lap">LAP <b id="lap-n">1</b><span id="lap-of">/3</span></div>
@@ -27,7 +28,7 @@
     <div id="hud-time"><div id="time">0:00.00</div><div id="best">BEST --:--.--</div></div>
     <canvas id="minimap" width="220" height="220"></canvas>
     <div id="hud-speed"><span id="speed">0</span><small>km/h</small><div id="speedbar"><i id="speedfill"></i></div></div>
-    <div id="item"><div id="item-icon"></div><div id="item-text"><span id="item-name"></span><small>Shift / E</small></div></div>
+    <div id="item"><div id="item-icon"></div><div id="item-text"><span id="item-name"></span><small id="item-tip"></small><small>Shift / E</small></div></div>
     <div id="feed"></div>
     <div id="incoming" class="hidden">DART BEHIND YOU</div>
     <div id="wrongway" class="hidden"><div>WRONG WAY<small>Turn round</small></div><b id="wrong-n">5</b></div>

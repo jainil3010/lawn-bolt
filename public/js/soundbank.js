@@ -134,6 +134,29 @@ const SHOTS = {
   clank() { return strike(strike(blank(1.6), 0.01, [[820, 0.3, 0.7], [1370, 0.22, 0.6], [2240, 0.15, 0.4], [3710, 0.08, 0.25]]), 0.17, [[820, 0.2, 0.3], [2240, 0.1, 0.2]]); },
 };
 
+// the newer power-ups
+const boing = (f, d) => tone(d, t => f * (1 + 0.9 * fall(t, 0.09)) * (1 + 0.16 * Math.sin(t * 95) * fall(t, 0.16)), t => rise(t, 0.003) * fall(t, d / 4.5), p => Math.sin(p) + 0.4 * Math.sin(p * 2.01) + 0.18 * Math.sin(p * 3.02));
+const boom = d => mix([tone(d, t => 34 + 95 * fall(t, 0.06), t => rise(t, 0.002) * fall(t, d / 5)), 1.5], [hush(d, 700, 0.4, t => rise(t, 0.002) * fall(t, d / 8), 'low'), 3], [hush(d * 0.6, 2600, 0.4, t => fall(t, 0.05)), 1.1], [SHOTS.debris(), 0.5]);
+const MORE = {
+  triple() { return mix([sweep(0.9, 500, 2400, 0.45, t => rise(t, 0.02) * fall(t, 0.28)), 1], [tone(0.8, t => 330 + 900 * t, t => 0.3 * rise(t, 0.02) * fall(t, 0.24), buzz), 1], [hush(0.1, 1800, 0.5, t => fall(t, 0.02)), 1.2]); },
+  spring() { return mix([boing(190, 0.7), 1], [strike(blank(0.4), 0, [[640, 0.05, 0.5], [1710, 0.03, 0.3]]), 0.8]); },
+  rocket() { const a = t => rise(t, 0.08) * (t < 3.1 ? 1 : fall(t - 3.1, 0.18)); return mix([hush(4.2, 260, 0.5, t => a(t) * (0.85 + 0.15 * Math.sin(t * 70)), 'low'), 3], [sweep(4.2, 500, 1900, 0.5, t => a(t) * 0.75), 1], [hush(0.3, 900, 0.4, t => fall(t, 0.06)), 1.8]); },
+  marbles() { const y = blank(1.5); for (let k = 0; k < 46; k++) { const f = span(2600, 5200); strike(y, 0.01 + rnd() ** 1.5 * 1.1, [[f, 0.014, 1], [f * 1.62, 0.008, 0.5]], span(0.15, 0.6)); } return y; },
+  fake() { const y = blank(0.5); strike(y, 0, TIMBER, 0.8); strike(y, 0.09, TIMBER, 0.45); return mix([y, 1], [SHOTS.pickup().slice(0, secs(0.45)).map((v, i) => v * (1 - i / secs(0.45))), 0.12]); },
+  ball() { const y = blank(0.9); [0, 0.2, 0.36, 0.48].forEach((t, k) => { const b = boing(150 + k * 16, 0.3); for (let i = 0; i < b.length; i++) y[secs(t) + i] += b[i] * 0.75 ** k; }); return y; },
+  bounce() { return boing(170, 0.3); },
+  balloon() { return mix([sweep(0.5, 500, 1500, 0.6, t => Math.sin(Math.min(1, t / 0.45) * Math.PI) * 0.6 * (t < 0.45 ? 1 : 0)), 1], [tone(0.16, t => 240 + 900 * t, t => Math.sin(Math.min(1, t / 0.16) * Math.PI) * 0.35), 1]); },
+  splat() { return mix([hush(0.7, 1300, 0.4, t => rise(t, 0.003) * fall(t, 0.09)), 1.3], [sweep(0.5, 2400, 400, 0.4, t => fall(t, 0.1)), 0.9], [strike(blank(0.3), 0, [[130, 0.03, 1]]), 0.9]); },
+  bomb() { const y = blank(1); [0, 0.22, 0.44, 0.66].forEach((t, k) => strike(y, t, [[k % 2 ? 1900 : 2300, 0.018, 1], [k % 2 ? 3700 : 4300, 0.01, 0.5]], 0.9)); return mix([y, 1], [hush(1, 5200, 0.5, t => 0.25 * rise(t, 0.02) * rise(1 - t, 0.2) * (0.6 + 0.4 * Math.sin(t * 230))), 1]); },
+  tick() { return strike(blank(0.14), 0, [[2200, 0.012, 1], [4100, 0.007, 0.5]]); },
+  boom() { return boom(1.8); },
+  drone() { const a = t => rise(t, 0.1) * rise(1.9 - t, 0.9); return mix([tone(1.9, t => 168 + 30 * t + 5 * Math.sin(t * 31), t => a(t) * 0.5, buzz), 1], [tone(1.9, t => 211 + 34 * t + 4 * Math.sin(t * 27), t => a(t) * 0.45, buzz), 1], [hush(1.9, 2400, 0.5, t => a(t) * 0.2), 1]); },
+  zap() { return mix([shape(sweep(0.7, 5200, 700, 0.3, t => fall(t, 0.14)), t => (Math.sin(t * 310) > -0.3 ? 1 : 0.25)), 1.1], [tone(0.6, t => 1500 - 1900 * t, t => 0.4 * fall(t, 0.12), buzz), 1]); },
+  cut() { return mix([tone(1.5, t => 420 * fall(t, 0.5) + 28, t => rise(t, 0.005) * rise(1.5 - t, 0.5) * 0.6, buzz), 1], [strike(blank(0.3), 0, [[300, 0.02, 1], [1250, 0.012, 0.8]]), 1.2]); },
+  swap() { return mix([tone(0.75, t => 330 + 1500 * t * t * 1.6, t => Math.sin(Math.min(1, t / 0.75) * Math.PI) * 0.4), 1], [tone(0.75, t => 1250 - 1150 * Math.sqrt(t), t => Math.sin(Math.min(1, t / 0.75) * Math.PI) * 0.4), 1], [strike(blank(0.9), 0.5, [[1570, 0.1, 0.5], [2350, 0.07, 0.3]]), 1]); },
+  ghost() { return mix([tone(1.5, t => 520 - 130 * t + 26 * Math.sin(t * 36), t => Math.sin(Math.min(1, t / 1.5) * Math.PI) ** 0.8 * 0.45), 1], [tone(1.5, t => 780 - 190 * t + 34 * Math.sin(t * 33 + 1), t => Math.sin(Math.min(1, t / 1.5) * Math.PI) * 0.2), 1], [hush(1.5, 900, 1.2, t => Math.sin(Math.min(1, t / 1.5) * Math.PI) * 0.35), 1]); },
+};
+
 // ---------- background loops, in stereo ----------
 const breeze = (n, f) => { const x = mix([filt(noise(n), 'band', f, 0.5, true), 1], [filt(noise(n), 'band', f * 3.4, 0.5, true), 0.45]), a = span(0, 6), b = span(0, 6); for (let i = 0; i < n; i++) { const p = i / n * TAU; x[i] *= 0.55 + 0.28 * Math.sin(p + a) + 0.17 * Math.sin(p * 3 + b); } return x; };
 const AIR = {
@@ -158,6 +181,7 @@ for (const k of Object.keys(SURFACE)) MAKE[k] = () => [SURFACE[k]()];
 MAKE.squeal = () => [squeal()]; MAKE.wind = () => [wind()];
 for (const k of Object.keys(SHOTS)) MAKE['!' + k] = () => [peak(SHOTS[k]())];
 for (const k of Object.keys(AIR)) { MAKE['air-' + k] = AIR[k]; MAKE['room-' + k] = () => room(k); }
+for (const k of Object.keys(MORE)) MAKE['!' + k] = () => [peak(MORE[k]())];        // last, so the older sounds stay exactly as they were
 
 const made = new Map();
 export const SOUNDS = Object.keys(MAKE);

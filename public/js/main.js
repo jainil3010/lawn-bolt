@@ -38,7 +38,7 @@ try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, powerPreference: 'high-performance' });
 } catch (e) {
   $('fatal-msg').textContent = 'This browser could not start 3D graphics (WebGL). Try Chrome, Edge or Safari.';
-  document.querySelector('#fatal h2').textContent = 'Graphics not available';
+  document.querySelector('#fatal h2').textContent = 'Graphics not available'; $('loading').remove();
   show($('fatal'), true); show($('menu'), false);
   throw e;
 }
@@ -91,7 +91,7 @@ function ensureComposer() {
     bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.6, 3.4);
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
-    composer.ao = ao; return true;
+    composer.sceneRT = sceneRT; return true;
   } catch (e) { console.warn('Effects unavailable', e); composer = null; return false; }
 }
 
@@ -859,6 +859,7 @@ function frameBody(now) {
 
   if (useBloom && composer) composer.render(dt); else renderer.render(scene, camera);
   if (stats.onFrame) stats.onFrame(now);
+  if (!stats.shown) { stats.shown = Math.round(performance.now()); $('loading').remove(); }
 
   // auto quality: step down if this device cannot keep up while racing
   if (qSetting === 'auto' && s === 'racing' && !document.hidden && rawDt < 0.25) {
@@ -879,7 +880,11 @@ function frameBody(now) {
 
 applyTier();
 updateOverlays();
-schedule();
+// build all the shaders side by side first, so the first picture is not a long freeze
+if (useBloom && composer) renderer.setRenderTarget(composer.sceneRT);
+const ready = renderer.compileAsync(scene, camera).catch(() => {});
+renderer.setRenderTarget(null);
+Promise.race([ready, new Promise(r => setTimeout(r, 6000))]).then(() => { last = performance.now(); schedule(); });
 
 // testing helpers: ?auto=1 drives itself, ?autostart=1 also joins and starts without clicks
 if (params.get('autostart') === '1') {

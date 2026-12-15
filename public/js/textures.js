@@ -86,12 +86,12 @@ export function paving() {
     const shift = [0, 0.5, 0.22, 0.68][rr], cx = (u + wob) * C + shift, cl = Math.floor(cx), cc = ((cl % C) + C) % C;
     const fx = cx - cl, fy = ry - row, d = Math.min(fx, 1 - fx, fy, 1 - fy);
     const id = hash(cc, rr, 11), id2 = hash(cc, rr, 12);
-    const stone = sm(0.018, 0.05, d), grain = fbm(u, v, 48, 48, 4, 21), riven = fbm(u + id, v + id2, 7, 7, 4, 31);
+    const stone = sm(0.012, 0.075, d), grain = fbm(u, v, 48, 48, 3, 21), riven = fbm(u + id, v + id2, 7, 7, 3, 31);
     const pit = sm(0.8, 0.95, fbm(u, v, 110, 110, 2, 41));
     const wear = Math.exp(-Math.pow((Math.abs(u - 0.5) - 0.17) / 0.09, 2));
     o.h = stone * (0.62 + riven * 0.34 + (fx - 0.5) * (id - 0.5) * 0.16) + grain * 0.1 - pit * stone * 0.05;
     set(o, tones[Math.floor(id * 5) % 5], 0.8 + id2 * 0.2 + (grain - 0.5) * 0.34 + (riven - 0.5) * 0.3 - pit * 0.05);
-    const stain = sm(0.56, 0.78, fbm(u, v, 3, 3, 4, 51)); mix(o, hex(0x6f6a5c), stain * 0.35);
+    const stain = sm(0.56, 0.78, fbm(u, v, 3, 3, 3, 51)); mix(o, hex(0x6f6a5c), stain * 0.35);
     mix(o, hex(0x4a453f), wear * 0.2 * (0.5 + grain));
     const joint = 1 - stone, mossy = sm(0.45, 0.62, fbm(u, v, 9, 9, 3, 61));
     if (joint > 0) { const g = 0.65 + noise(u, v, 220, 220, 71) * 0.55; mix(o, [lerp(SAND[0], MOSS[0], mossy) * g, lerp(SAND[1], MOSS[1], mossy) * g, lerp(SAND[2], MOSS[2], mossy) * g], joint * 0.94); }
@@ -103,7 +103,7 @@ export function paving() {
 export function dirt() {
   const A = hex(0x8a6a4a), B = hex(0x6a4e35), L = hex(0xa58864), S = hex(0x9a9186);
   return build(1024, 1024, 20, (u, v, o) => {
-    const wig = (fbm(v, 0.3, 5, 1, 2, 5) - 0.5) * 0.03, big = fbm(u, v, 5, 5, 5, 7), fine = fbm(u, v, 60, 60, 3, 17), crumb = noise(u, v, 240, 240, 27);
+    const wig = (fbm(v, 0.3, 5, 1, 2, 5) - 0.5) * 0.03, big = fbm(u, v, 5, 5, 4, 7), fine = fbm(u, v, 60, 60, 2, 17), crumb = noise(u, v, 240, 240, 27);
     let rut = 0, print = 0;
     for (const c of [0.28, 0.4, 0.61, 0.73]) {
       const x = (u + wig - c) / 0.036, g = Math.exp(-x * x); rut += g;

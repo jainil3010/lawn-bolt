@@ -92,9 +92,9 @@ Settings (top-right) has **Auto / Low / Medium / High**.
 
 - **Auto** (default) starts on High on PCs and Medium on phones, and steps down by itself if the
   frame rate drops below about 40 fps during a race.
-- **Low**: no real-time shadows, fewer trees, lower resolution - for older phones.
-- **Medium**: shadows, most scenery.
-- **High**: sharper shadows, full scenery, glow (bloom) on lights and the sun.
+- **Low**: no real-time shadows, thinner grass, lower resolution - for older phones.
+- **Medium**: shadows, half the grass blades.
+- **High**: sharper shadows, thick grass, darkened creases and contact points (ambient occlusion), glow on lights.
 
 ## Files
 
@@ -105,11 +105,13 @@ public/js/items.js      power-up rules and numbers (durations, ranges, odds) - b
 public/js/physics.js    car handling, jumps, flips and hit effects
 public/js/trackcore.js  track shape, ramps, dirt stretches, crate rows
 public/js/garden.js     the garden, track surface and props
+public/js/grass.js      the 3D grass blades that follow the camera
+public/js/textures.js   stone, dirt, wood, brick and leaves, all made in code
 public/js/world.js      sky, sun and lights
 public/js/car.js        the RC car model
 public/js/itemfx.js     how crates, puddles, darts and rings look
 public/js/main.js       game loop, camera, HUD, lobby and race flow
-public/js/theme.js      colours and sun direction
+public/js/theme.js      sun, sky, haze, exposure and car colours
 ```
 
 ## Testing

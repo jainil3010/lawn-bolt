@@ -62,10 +62,10 @@ function livery() {
   for (const s of [1, -1]) {
     const u = d => 0.5 + s * d;
     g.fillStyle = '#ece8dd'; g.fillRect(X(u(s > 0 ? 0.022 : 0.052)), 0, X(0.03), S);                                   // twin stripes
-    poly([[u(0.118), 0.62], [u(0.112), 0.15], [u(0.112), -0.5], [u(0.15), -0.78], [u(0.188), -0.55], [u(0.188), 0.25], [u(0.178), 0.5]], '#0a0d11');   // side window
-    poly([[u(0.2), -1.5], [u(0.235), 1.45], [u(0.262), 1.45], [u(0.262), -1.5]], '#17181b');                             // dark sill
+    poly([[u(0.142), 0.5], [u(0.122), 0.2], [u(0.12), -0.42], [u(0.145), -0.62], [u(0.172), -0.45], [u(0.172), 0.3]], '#0a0d11');   // side window
+    poly([[u(0.262), -1.6], [u(0.262), 1.6], [u(0.3), 1.6], [u(0.3), -1.6]], '#17181b');                             // dark sill
   }
-  poly([[0.405, 0.5], [0.43, 0.22], [0.57, 0.22], [0.595, 0.5], [0.585, 0.98], [0.415, 0.98]], '#0a0d11');                // windscreen
+  poly([[0.41, 0.5], [0.425, 0.3], [0.575, 0.3], [0.59, 0.5], [0.575, 0.9], [0.425, 0.9]], '#0a0d11');                // windscreen
   for (let k = 0; k < 5; k++) { g.fillStyle = '#0c0d0f'; g.fillRect(X(0.44), Y(-1.0 - k * 0.1), X(0.12), 12); }          // engine louvres
   for (const s of [1, -1]) {                                                                                             // number plates
     g.save(); g.translate(X(0.5 + s * 0.155), Y(-1.13)); g.rotate(-s * Math.PI / 2); g.fillStyle = '#ece8dd'; g.beginPath(); g.ellipse(0, 0, 70, 46, 0, 0, 7); g.fill();
@@ -113,10 +113,11 @@ function sharedAssets() {
   for (const [x, z, y] of [[0, 1.62, 1.22], [0.24, -1.22, 1.7], [-0.24, -1.22, 1.7]]) { dark.push(rod([x, y - 0.3, z], [x, y + 0.2, z], 0.045)); metal.push(new THREE.TorusGeometry(0.075, 0.016, 6, 16).translate(x + 0.04, y + 0.1, z)); }
   // rear wing: a curved aerofoil with end plates
   const foil = new THREE.Shape(); foil.moveTo(0, 0); foil.bezierCurveTo(0.15, 0.12, 0.6, 0.12, 0.95, -0.1); foil.bezierCurveTo(0.6, 0.04, 0.2, 0.02, 0, 0);
-  const wingG = new THREE.ExtrudeGeometry(foil, { depth: 2.2, bevelEnabled: false, curveSegments: 14 }).rotateY(-Math.PI / 2).rotateX(0.16).translate(1.1, 2.36, -2.5);
+  const wingG = new THREE.ExtrudeGeometry(foil, { depth: 2.2, bevelEnabled: false, curveSegments: 14 }).rotateY(-Math.PI / 2).rotateX(0.16).translate(1.1, 2.36, -2.5), wingParts = [wingG, slab(2.2, 0.26, 0.05, 0.02, 0, 2.46, -2.5), slab(0.95, 0.62, 0.06, 0.02, 0, 1.44, -1.66)];
   const plate = new THREE.Shape(); plate.moveTo(-0.1, -0.22); plate.lineTo(0.95, -0.3); plate.quadraticCurveTo(1.12, 0.0, 0.95, 0.2); plate.lineTo(0.1, 0.36); plate.quadraticCurveTo(-0.14, 0.3, -0.1, -0.22);
   for (const s of [1, -1]) {
-    whiteP.push(new THREE.ExtrudeGeometry(plate, { depth: 0.045, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.015, bevelSegments: 2 }).rotateY(-Math.PI / 2).translate(1.12 * s + 0.022, 2.38, -2.52));
+    wingParts.push(new THREE.ExtrudeGeometry(plate, { depth: 0.045, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.015, bevelSegments: 2 }).rotateY(-Math.PI / 2).translate(1.12 * s + 0.022, 2.38, -2.52));
+    whiteP.push(box(0.012, 0.12, 0.9, 1.153 * s, 2.4, -2.08));
     dark.push(rod([0.26 * s, 1.1, -1.75], [0.34 * s, 2.38, -2.12], 0.05), rod([0.3 * s, 1.5, -1.5], [0.33 * s, 2.2, -2.06], 0.035));
   }
   for (const x of [0.2, -0.2]) dark.push(new THREE.CylinderGeometry(0.115, 0.13, 0.12, 18).rotateX(Math.PI / 2).translate(x, 0.98, 2.2));     // lamp pods
@@ -145,7 +146,7 @@ function sharedAssets() {
     m.customProgramCacheKey = () => 'livery'; return m;
   };
   shared = {
-    paintMat, livery: livery(), body: plain(paint[0]), wing: plain(wingG),
+    paintMat, livery: livery(), body: plain(paint[0]), wing: join(wingParts),
     parts: [[join(dark), std(0x1b1c1e, 0.62), true], [join(metal), std(0xb9bcc0, 0.28, 1), false], [join(whiteP), std(0xe4e0d6, 0.35), true], [join(gold), std(0xb98a3a, 0.3, 1), false], [join(spring), std(0xd8a51c, 0.35, 0.2), false], [join(blue), std(0x23599c, 0.5), false]],
     wheel: [[join(tyre), std(0x232221, 0.93), true], [join(rim), std(0xdedad0, 0.4), false], [join(nut), std(0xb98a3a, 0.3, 1), false], [join(brakeDisc), std(0x8d8f92, 0.35, 1), false]],
     arms: join(arms), shafts: join(shafts),
@@ -155,7 +156,7 @@ function sharedAssets() {
     bubble: new THREE.SphereGeometry(3.1, 40, 28),
     flame: new THREE.ConeGeometry(0.3, 1.9, 14).rotateX(-Math.PI / 2).translate(0, 0, -0.95),
     flameMat: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.8, 3.2, 6), transparent: true, opacity: 0.8, depthWrite: false }),
-    bubbleMat: new THREE.MeshPhysicalMaterial({ color: 0x9fffe0, transparent: true, opacity: 0.2, roughness: 0.03, metalness: 0, iridescence: 1, iridescenceIOR: 1.35, envMapIntensity: 1.5, depthWrite: false }),
+    bubbleMat: new THREE.MeshPhysicalMaterial({ color: 0x9fffe0, transparent: true, opacity: 0.12, roughness: 0.03, metalness: 0, iridescence: 1, iridescenceIOR: 1.35, envMapIntensity: 1.5, depthWrite: false }),
     blobTex: new THREE.CanvasTexture(blobC),
   };
   return shared;

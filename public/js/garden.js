@@ -1,7 +1,7 @@
 // The garden: lawn, track surface, ramps, fence, house and the oversized things lying about.
 // Called by world.js. 1 unit = about 10 cm, so a flower pot is as tall as a truck.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { THEME } from './theme.js';
 import { trackPoint, isDirt } from './trackcore.js';
 import { canvasTex, sweep, vnoise, bakeStatic, plain, scaleUv, plankBox, softLeaf } from './worldutil.js';
@@ -434,8 +434,8 @@ export function buildGarden({ scene, track, world, rnd }) {
     return im;
   }
   const paint = (g, hex) => { g = plain(g, true); const c = new THREE.Color(hex), a = g.attributes.color; for (let i = 0; i < a.count; i++) a.setXYZ(i, c.r, c.g, c.b); return g; };
-  const daisy = mergeGeometries([paint(bloom.clone().scale(0.3, 0.3, 0.3).translate(0, 0.86, 0), 0xffffff), paint(new THREE.SphereGeometry(0.13, 10, 6).scale(1, 0.6, 1).translate(0, 0.9, 0), 0xc9971d), paint(new THREE.CylinderGeometry(0.022, 0.03, 0.86, 5).translate(0, 0.43, 0), 0x5d7d34)]);
-  const rock = new THREE.IcosahedronGeometry(0.42, 2); { const p = rock.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), f = 0.72 + vnoise(x * 3.1 + y * 2 + 20, z * 3.1 - y * 2 + 20) * 0.6; p.setXYZ(i, x * f * 1.3, y * f * 0.7, z * f); } rock.computeVertexNormals(); }
+  const daisy = mergeGeometries([paint(mergeGeometries([...Array(9)].map((_, k) => new THREE.PlaneGeometry(0.42, 1.2).rotateX(-1.4).translate(0, 0.05, 0.9).rotateY(k / 9 * 6.283))).scale(0.3, 0.3, 0.3).translate(0, 0.86, 0), 0xffffff), paint(new THREE.SphereGeometry(0.13, 10, 6).scale(1, 0.6, 1).translate(0, 0.9, 0), 0xc9971d), paint(new THREE.CylinderGeometry(0.022, 0.03, 0.86, 5).translate(0, 0.43, 0), 0x5d7d34)]);
+  const rock = mergeVertices(new THREE.IcosahedronGeometry(0.42, 1).deleteAttribute('uv').deleteAttribute('normal')); { const p = rock.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), f = 0.72 + vnoise(x * 3.1 + y * 2 + 20, z * 3.1 - y * 2 + 20) * 0.6; p.setXYZ(i, x * f * 1.3, y * f * 0.7, z * f); } rock.computeVertexNormals(); }
   const lf = new THREE.PlaneGeometry(0.62, 1.1, 2, 4); { const p = lf.attributes.position; for (let i = 0; i < p.count; i++) { const t = (p.getY(i) + 0.55) / 1.1, x = p.getX(i) * Math.sin(Math.PI * Math.min(1, t * 0.95 + 0.03)) ** 0.8; p.setXYZ(i, x, Math.abs(x) * 0.35 + (t - 0.5) ** 2 * 0.35, p.getY(i)); } lf.computeVertexNormals(); }
   const edge = hw + kw;
   world.scatterMeshes = [

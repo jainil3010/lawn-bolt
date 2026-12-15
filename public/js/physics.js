@@ -1,6 +1,6 @@
 // RC car physics: light, grippy on paving, loose on dirt, with jumps, air control and
 // flips. Runs at a fixed 60 Hz step (see main.js). The server uses it for its drivers too.
-import { nearest, trackPoint, groundAt, isDirt } from './trackcore.js';
+import { nearest, trackPoint, groundAt, rampAt, isDirt } from './trackcore.js';
 
 export const PHYS = {
   maxSpeed: 40,       // used for the power curve; real top speed is close to this
@@ -171,11 +171,19 @@ export class CarSim {
 
     // --- ramps, jumps and landings
     let ground = groundAt(T, nr.s, nr.lat);
-    if (ground - this.y > 0.75) {                // ran into the side or the back of a ramp
-      this.x = this.px; this.z = this.pz;
-      this.vx *= -0.35; this.vz *= -0.35; this.wallHit = 0.3;
+    if (ground - this.y > 0.75) {
+      const r = rampAt(T, nr.s, nr.lat);
+      if (Math.abs(this.lat - r.lat) > r.hw) {   // brushed the side: slide along it
+        const sgn = Math.sign(this.lat - r.lat), over = r.lat + sgn * (r.hw + 0.05) - nr.lat;
+        const nxv = T.nx[nr.i], nzv = T.nz[nr.i], vn = this.vx * nxv + this.vz * nzv;
+        this.x += nxv * over; this.z += nzv * over;
+        if (vn * sgn < 0) { this.vx -= nxv * vn; this.vz -= nzv * vn; }
+      } else {                                   // drove into the tall end: bounce back
+        this.x = this.px; this.z = this.pz;
+        this.vx *= -0.35; this.vz *= -0.35; this.wallHit = 0.3;
+      }
       nr = nearest(T, this.x, this.z, this.idx, 30);
-      ground = groundAt(T, nr.s, nr.lat);
+      ground = Math.min(groundAt(T, nr.s, nr.lat), this.y + 0.75);
     }
     this.idx = nr.s; this.lat = nr.lat;
     const prevY = this.y;

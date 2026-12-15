@@ -96,12 +96,13 @@ const wrapM = (track, m) => ((m % track.length) + track.length) % track.length;
 
 // Height of the driving surface at sample s and lateral offset (0 except on ramps).
 export function groundAt(track, s, lat) {
+  const r = rampAt(track, s, lat);
+  return r ? r.h * (wrapM(track, s * track.spacing) - r.m) / r.len : 0;
+}
+export function rampAt(track, s, lat) {
   const m = wrapM(track, s * track.spacing);
-  for (const r of track.cfg.ramps) {
-    const t = (m - r.m) / r.len;
-    if (t >= 0 && t <= 1 && Math.abs(lat - r.lat) <= r.hw) return r.h * t;
-  }
-  return 0;
+  for (const r of track.cfg.ramps) if (m >= r.m && m <= r.m + r.len && Math.abs(lat - r.lat) <= r.hw) return r;
+  return null;
 }
 
 export function isDirt(track, s) {

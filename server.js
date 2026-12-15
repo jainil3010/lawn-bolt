@@ -223,11 +223,11 @@ const people = room => [...room.players.values()].filter(p => !p.bot);
 
 // Keep the number of computer drivers at what the host asked for, leaving room for people.
 function syncBots(room) {
+  if (room.state !== 'lobby' && room.state !== 'results') return;      // never mid-race; startRace calls this again
   const all = () => [...room.players.values()];
   const want = Math.min(room.bots, MAX_PLAYERS - people(room).length);
   let have = all().filter(p => p.bot);
   while (have.length > want) { room.players.delete(have.pop().id); }
-  if (room.state !== 'lobby' && room.state !== 'results') return;      // new ones wait for the next race
   while (have.length < want) {
     const b = makeBot(nextId++, new Set(all().map(p => p.name)), new Set(all().map(p => p.color)));
     b.room = room; room.players.set(b.id, b); have.push(b);

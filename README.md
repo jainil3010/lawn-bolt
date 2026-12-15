@@ -61,6 +61,7 @@ All of it is in `public/js/cars.js`.
 - Lift off or brake while turning hard to drift.
 - In the air, GAS lifts the nose and BRAKE drops it. Land badly and the car rolls over.
 - Grass is slow and dirt is slippery.
+- Go the wrong way and a 5-second countdown starts. Turn round in time, or the car is put back facing the right way.
 
 ## Power-ups
 
@@ -158,6 +159,7 @@ public/js/theme.js      sun, sky, haze and exposure of each map, and the car col
 ```
 node tools/simtest.js    drives laps with every car on every map: lap times, jumps, flips
 node tools/racetest.js   runs a full race with 7 computer cars and counts every power-up
+node tools/wrongway.js   checks the wrong-way countdown with every car on every track
 node tools/soundtest.js  checks every sound: level, clipping, loops that close cleanly
 node tools/bot.js CODE   joins your room as an extra player that drives but uses no items
 ```

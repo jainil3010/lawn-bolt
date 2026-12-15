@@ -768,8 +768,9 @@ function stepLocal(now) {
   me.braking = inp.brake > 0 && sim.vf > 1; me.throttle = inp.throttle;
   const others = [];
   for (const r of remotes.values()) if (r.racing && r.buf.length) others.push(r.cur);
-  const wasAir = sim.air, wasBump = sim.bump + sim.wallHit, wasFlip = sim.flipT;
+  const wasAir = sim.air, wasBump = sim.bump + sim.wallHit, wasFlip = sim.flipT, spawns = sim.respawns;
   sim.step(STEP, inp, others);
+  if (sim.respawns !== spawns) { cam.snap = true; if (G.state === 'racing') toast('Back on track'); }
   if (!wasFlip && sim.flipT > 0) audio.sfx('tumble');
   if (wasAir && !sim.air) { audio.land(sim.knock); me.shake = Math.max(me.shake, 0.35); }
   if (!wasBump && sim.bump + sim.wallHit > 0 && !sim.landed) audio.knock(sim.knock);
@@ -811,6 +812,8 @@ function updateHud(now, dt) {
   setText('speed', String(Math.round(Math.abs(pose.v) * KMH)));
   $('speedfill').style.width = Math.min(100, Math.abs(pose.v) / MAX_TOP * 100).toFixed(1) + '%';
   setText('time', fmt(racing ? now - G.goAt : (G.finishTime !== null ? G.finishTime : 0)));
+  const wrong = racing && me.sim.wrongOn, left = wrong ? Math.max(1, Math.ceil(me.sim.wrongLeft)) : 0;
+  if (left !== G.wrongShown) { G.wrongShown = left; show($('wrongway'), wrong); if (wrong) { setText('wrong-n', String(left)); audio.sfx('warn'); } }
   hudTick -= dt;
   if (hudTick <= 0) {
     hudTick = 0.2;
@@ -818,7 +821,6 @@ function updateHud(now, dt) {
     setText('pos-n', String(G.myPlace)); setText('pos-suffix', suffix(G.myPlace)); setText('pos-of', '/ ' + total);
     setText('lap-n', String(Math.max(1, Math.min(G.laps, G.lapsDone + 1)))); setText('lap-of', '/' + G.laps);
     setText('best', 'BEST ' + fmt(G.bestLap));
-    show($('wrongway'), racing && me.sim.wrongWay > 0.8);
     // a dart running up behind us
     let close = false;
     if (racing) for (const e of itemFx.ents.values()) if (e.kind === 'dart' && e.owner !== G.myId) {

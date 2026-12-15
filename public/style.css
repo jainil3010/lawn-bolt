@@ -142,6 +142,9 @@ input::placeholder { color: rgba(255, 247, 234, 0.35); }
 #speedbar { width: 190px; height: 6px; margin: 6px auto 0; border-radius: 3px; background: rgba(255, 255, 255, 0.2); overflow: hidden; transform: skewX(-18deg); }
 #speedfill { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #fff0a8, var(--accent), var(--accent2)); }
 #wrongway { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); padding: 8px 22px; border-radius: 10px; background: rgba(232, 65, 44, 0.92); font-size: 26px; font-weight: 900; letter-spacing: 0.08em; }
+#wrongway:not(.hidden) { display: flex; align-items: center; gap: 18px; white-space: nowrap; }
+#wrongway small { display: block; font-size: 14px; font-weight: 600; letter-spacing: 0; }
+#wrongway b { font-size: 52px; line-height: 1; min-width: 34px; text-align: center; letter-spacing: 0; }
 #banner { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); font-size: 40px; font-weight: 900; letter-spacing: 0.06em; color: #fff0a8; white-space: nowrap; }
 #spectate { position: absolute; left: 50%; bottom: calc(96px + var(--sb)); transform: translateX(-50%); padding: 8px 16px; border-radius: 10px; background: var(--panel); font-style: normal; font-size: 14px; text-align: center; }
 #countdown { position: fixed; inset: 0; z-index: 12; display: flex; align-items: center; justify-content: center; pointer-events: none; font-size: 150px; font-weight: 900; font-style: italic; color: #fff; text-shadow: 0 6px 30px rgba(0, 0, 0, 0.55); }

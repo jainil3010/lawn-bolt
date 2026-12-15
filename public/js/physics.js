@@ -9,6 +9,7 @@ export const PHYS = {
   carRadius: 0.95,    // two circles of this radius, one towards each end of the car
   carCircleOffset: 1.05,
   flipTime: 1.1,
+  wrongWaySecs: 5,     // how long you may go the wrong way before the car is put back
 };
 
 const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
@@ -36,7 +37,7 @@ export class CarSim {
     if (frac > 0.5) frac -= 1;                  // on the grid we sit just behind the line
     this.lastFrac = ((nr.s / this.track.n) % 1 + 1) % 1;
     this.prog = frac;                           // laps completed (float); <0 before the line
-    this.wrongWay = 0;
+    this.wrongWay = 0; this.wrongOn = false; this.wrongLeft = PHYS.wrongWaySecs; this.respawns = 0;
   }
 
   // Power-up effects (the server has already decided that they apply)
@@ -62,6 +63,7 @@ export class CarSim {
     this.x = this.px = p.x; this.z = this.pz = p.z; this.h = this.ph = p.h;
     this.y = this.py = groundAt(this.track, this.idx, this.lat);
     this.vx = this.vz = this.vy = 0; this.pitch = this.roll = 0; this.flipT = this.spinT = 0; this.air = false;
+    this.vf = this.vl = 0; this.wrongWay = 0; this.wrongOn = false; this.wrongLeft = PHYS.wrongWaySecs;
   }
 
   flip() {
@@ -229,9 +231,20 @@ export class CarSim {
     this.vf = this.vx * Math.sin(this.h) + this.vz * Math.cos(this.h);
     this.vl = this.vx * Math.cos(this.h) - this.vz * Math.sin(this.h);
 
-    // wrong-way detector: heading against the track direction while moving
-    if (!helpless && Math.abs(wrap(this.h - T.heading[nr.i])) > 2.0 && this.vf > 4) this.wrongWay = Math.min(2, this.wrongWay + dt);
-    else this.wrongWay = Math.max(0, this.wrongWay - dt * 2);
+    // Wrong way: pointing back down the track (even if stopped), or reversing along it for a while.
+    // After a moment's grace the clock runs; if it reaches zero the car is put back facing the right way.
+    if (!helpless && !this.air) {
+      const along = this.vx * Math.sin(T.heading[nr.i]) + this.vz * Math.cos(T.heading[nr.i]);
+      const back = Math.abs(wrap(this.h - T.heading[nr.i])) > 2.0 && along < 3, reversing = !back && along < -5;
+      if (back || reversing) {
+        this.wrongWay = Math.min(0.8, this.wrongWay + dt * (back ? 1 : 0.5));
+        if (this.wrongOn) this.wrongLeft -= dt; else if (this.wrongWay >= 0.8) this.wrongOn = true;
+        if (this.wrongLeft <= 0) { this.recover(); this.respawns++; }
+      } else {
+        this.wrongWay = Math.max(0, this.wrongWay - dt * 2);
+        if (this.wrongWay === 0) { this.wrongOn = false; this.wrongLeft = PHYS.wrongWaySecs; }
+      }
+    }
   }
 
   // Soft push between cars; each player resolves their own car. Every car is two circles

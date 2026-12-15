@@ -61,7 +61,8 @@ export class CarSim {
 
   // Put the car back on the track, facing the right way. Close to a jump it goes back far enough for a run-up.
   recover() {
-    this.idx = safeSpot(this.track, this.idx);
+    const spot = safeSpot(this.track, this.idx);
+    if (spot !== this.idx) { this.idx = spot; this.lat = 0; }      // in the middle, in line with the boost strip
     const p = trackPoint(this.track, this.idx, Math.max(-4, Math.min(4, this.lat)));
     this.x = this.px = p.x; this.z = this.pz = p.z; this.h = this.ph = p.h;
     this.y = this.py = groundAt(this.track, this.idx, this.lat);

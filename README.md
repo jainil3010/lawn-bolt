@@ -48,7 +48,7 @@ All of it is in `public/js/cars.js`.
 | Track | Surface | Suits |
 |---|---|---|
 | Back Garden | Stone and dirt, one big jump | Any car |
-| Veg Patch | Mostly loose dirt, three jumps, at sunset | Rooster, Skipper |
+| Veg Patch | Mostly loose dirt, three jumps, at sunset | Rooster, Boulder |
 | The Workshop | Smooth concrete, indoors, with some sawdust | Razor |
 
 ## Controls

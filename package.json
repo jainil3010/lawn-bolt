@@ -1,0 +1,17 @@
+{
+  "name": "sunfall-circuit",
+  "version": "1.0.0",
+  "description": "Sunfall Circuit - an original multiplayer 3D racing game for phones and PCs (three.js + WebSockets)",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "online": "node tools/online.js",
+    "bot": "node tools/bot.js"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "three": "^0.187.0",
+    "ws": "^8.23.0"
+  }
+}

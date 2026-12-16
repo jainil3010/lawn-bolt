@@ -58,9 +58,9 @@ export function bakeShade(renderer, root, sunDir, X, Z, size) {
 // ---------- walls ----------
 // pic: a photo surface, size: how many units one picture covers, mean: its average colour (linear), so the paint keeps its tone.
 // strength: how much of the photo shows; dirt: splashes near the ground and streaks from the rain; dust: the colour of it
-export function walled(mat, pic, { size = 46, mean = [0.62, 0.6, 0.565], strength = 0.8, dirt = 1, bump = 0.8, dust = [0.3, 0.22, 0.14] } = {}) {
+export function walled(mat, pic, { size = 46, mean = [0.62, 0.6, 0.565], strength = 0.8, dirt = 1, bump = 0.8, dust = [0.3, 0.22, 0.14], lite = false } = {}) {
   const u = { wallMap: { value: pic.map }, wallNor: { value: pic.normalMap }, wallMean: { value: new THREE.Vector3(...mean) }, wallSet: { value: new THREE.Vector4(1 / size, strength, dirt, bump) }, wallDust: { value: new THREE.Vector3(...dust) } };
-  return add(mat, 'wall', u, sh => {
+  return add(mat, 'wall' + (lite ? 'Lite' : ''), u, sh => {          // lite, for phones: without the small bumps
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + PLACE + 'uniform sampler2D wallMap, wallNor; uniform vec3 wallMean, wallDust; uniform vec4 wallSet;');
     after(sh, 'color_fragment', `
       vec3 wP = atWorld(-vViewPosition), wD = dFdx(wP), wE = dFdy(wP), wN = abs(transpose(mat3(viewMatrix)) * normalize(vNormal)); int wI = wN.y > 0.7 ? 1 : wN.x > wN.z ? 0 : 2;
@@ -74,7 +74,7 @@ export function walled(mat, pic, { size = 46, mean = [0.62, 0.6, 0.565], strengt
       float wF = wallSet.z * wUp * (1.0 - smoothstep(0.0, 8.0 + 9.0 * wT.g, max(wP.y, 0.0))) * step(-0.5, wP.y); diffuseColor.rgb = mix(diffuseColor.rgb, wallDust * (0.5 + 0.5 * diffuseColor.g), wF * 0.62);
       diffuseColor.rgb = mix(diffuseColor.rgb, wallDust * 1.3, wallSet.z * (1.0 - wUp) * 0.3 * smoothstep(0.75, 1.1, wL));`);
     after(sh, 'roughnessmap_fragment', 'roughnessFactor = mix(roughnessFactor, 0.05, wG);');
-    after(sh, 'normal_fragment_maps', `
+    if (!lite) after(sh, 'normal_fragment_maps', `
       vec3 wB = (textureGrad(wallNor, wU * wS, wX * wS, wY * wS).xyz * 2.0 - 1.0) * wallSet.w * wK; vec3 wO = wI == 1 ? vec3(wB.x, 0.0, wB.y) : wI == 0 ? vec3(0.0, wB.y, wB.x) : vec3(wB.xy, 0.0);
       normal = normalize(mix(normal, normalize(vNormal), wG * 0.8) + mat3(viewMatrix) * wO);`);
     // glass mirrors more than paint does
@@ -85,11 +85,11 @@ export function walled(mat, pic, { size = 46, mean = [0.62, 0.6, 0.565], strengt
 // ---------- roads and footpaths ----------
 // The same photo is laid over itself larger and turned, and once very large for light and dark areas, so no repeat shows.
 export function grounded(mat, { mean, dust = [0.3, 0.24, 0.17], dusty = 0.3, blend = 0.5, fine = 0.4 }) {
-  return add(mat, 'ground', { groundMean: { value: new THREE.Vector3(...mean) }, groundDust: { value: new THREE.Vector4(...dust, dusty) }, groundMix: { value: blend }, groundFine: { value: fine } }, sh => {
+  return add(mat, 'ground' + (fine ? 'Fine' : ''), { groundMean: { value: new THREE.Vector3(...mean) }, groundDust: { value: new THREE.Vector4(...dust, dusty) }, groundMix: { value: blend }, groundFine: { value: fine } }, sh => {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 groundMean; uniform vec4 groundDust; uniform float groundMix, groundFine;');
     after(sh, 'map_fragment', `
       vec2 gU = vec2(vMapUv.x * 0.83 - vMapUv.y * 0.56, vMapUv.x * 0.56 + vMapUv.y * 0.83); vec3 g2 = texture2D(map, gU * 0.37 + 0.17).rgb / groundMean; float g3 = texture2D(map, gU.yx * 0.047 + 0.4).g / groundMean.g, g4 = texture2D(map, vMapUv * 0.019 + 0.7).g / groundMean.g;
-      float gD = texture2D(map, gU.yx * 4.3 + 0.2).g / groundMean.g; diffuseColor.rgb *= mix(1.0, clamp(gD, 0.45, 1.6), groundFine);      // grain for when the camera is right above it
+      ${fine ? 'diffuseColor.rgb *= mix(1.0, clamp(texture2D(map, gU.yx * 4.3 + 0.2).g / groundMean.g, 0.45, 1.6), groundFine);' : ''}      // grain for when the camera is right above it
       diffuseColor.rgb *= mix(vec3(1.0), clamp(g2, 0.4, 1.7), groundMix); diffuseColor.rgb *= mix(0.7, 1.12, smoothstep(0.6, 1.4, g3));
       diffuseColor.rgb = mix(diffuseColor.rgb, groundDust.rgb * (0.7 + 0.3 * g2.g), groundDust.a * smoothstep(0.85, 1.3, g4 * 0.6 + g3 * 0.4));`);
   });

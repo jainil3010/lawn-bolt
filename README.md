@@ -93,7 +93,19 @@ you are a 40 cm toy among real-size vehicles. Each town is about 110 to 120 metr
 | | Steer | Accelerate | Brake / reverse | Use power-up | Put car back on track |
 |---|---|---|---|---|---|
 | PC | Left / Right or A / D | Up or W | Down, S or Space | Shift, E or Enter | R |
-| Phone | Left pad buttons | GAS | BRAKE | Round button | - |
+| Phone, buttons | Left pad buttons | GAS | BRAKE | Round button | - |
+| Phone, tilt | Turn the phone like a wheel | GAS | BRAKE | Round button | - |
+
+### Steer by tilting the phone
+
+With **Steering: Tilt the phone** there are only three buttons left on the screen: GAS, BRAKE and the power-up.
+Choose it on the first screen or in Settings.
+
+Phones only hand out their motion sensor to a **secure** page (https), and the Wi-Fi address is not one. So on the PC, in the lobby,
+press **Get a phone link** and scan the new QR code with the phone. This opens the same Cloudflare link as `npm run online`
+(see *Play over the internet*), so anyone who has the link can open the game until you close it or stop the server.
+
+### Good to know while driving
 
 - Lift off or brake while turning hard to drift.
 - In the air, GAS lifts the nose and BRAKE drops it. Land badly and the car rolls over.
@@ -176,6 +188,9 @@ Settings (top-right) has **Auto / Low / Medium / High**.
 - **High**: sharper shadows, thick grass, darkened creases and contact points (ambient occlusion), glow on lights,
   and a floor in the mall that mirrors the shops.
 
+The two towns use photos for the road, footpaths, walls, shutters and sky. They are fetched only when someone picks a town (about 4.5 MB on
+a PC, under 1 MB on a phone). If they are late the race starts in plain colours and the photos appear when they arrive.
+
 ## Sound
 
 Settings also has a volume slider for **Engines**, **Effects** and **Surroundings**. The speaker button mutes everything.
@@ -201,6 +216,9 @@ public/js/cityplan.js   the plans of both towns: houses, stalls, gates, and the 
 public/js/traffic.js    where each vehicle is at every moment (the same on every device), and what it hits
 public/js/vehicles.js   what the taxis, autos, buses, trucks and scooters look like
 public/js/city.js       what both towns look like (streetkit.js has the houses, shops, stalls and the sky)
+public/js/wear.js       photo walls and roads, stains and dust, and the one-time sun shadow over a whole town
+public/js/tilt.js       steering by tilting the phone
+tunnel.js               opens and closes the secure phone link
 public/js/tyres.js      the four tyres and springs of Real driving
 public/js/physics.js    car handling, jumps, flips and hit effects
 public/js/trackcore.js  turns a track into numbers: ramps, crate rows, the computer drivers' line
@@ -233,6 +251,7 @@ node tools/nettest.js    three players on slow connections use the power-ups on 
 node tools/jumptest.js   checks that every car can clear every gap, and what happens when it does not
 node tools/realtest.js   checks Real driving with every car on every track
 node tools/floortest.js  checks the mall and both towns: laps, walls, people, traffic, power-ups (`MAP=5` for one map)
+node tools/tilttest.js   checks the sums behind tilt steering
 node tools/wrongway.js   checks the wrong-way countdown with every car on every track
 node tools/soundtest.js  checks every sound: level, clipping, loops that close cleanly
 node tools/bot.js CODE   joins your room as an extra player that drives but uses no items
@@ -249,7 +268,7 @@ Add `&map=0` to `6` (4 is the mall, 5 Mumbai, 6 Ahmedabad) and `&car=0` to `3` t
 
 ## Photos and models
 
-The stone, dirt, brick, wood, lawn and bark photos, the sky, and the duck, pot, gnome, watering can,
+The stone, dirt, brick, wood, lawn, bark, tar, plaster and shutter photos, the skies, and the duck, pot, gnome, watering can,
 hose, rocks and picnic table come from [Poly Haven](https://polyhaven.com). They are CC0: free for any
 use, no credit needed.
 
@@ -259,6 +278,7 @@ To remake the small versions (needs Python with Pillow and numpy):
 python tools/photos/fetch.py originals
 python tools/photos/convert.py originals public/assets
 node tools/photos/props.mjs originals public/assets
+python tools/photos/city.py originals public/assets
 ```
 
 Browsers keep these files for a week. If you change one, raise `VER` in `public/js/assets.js`.

@@ -19,8 +19,8 @@ const TAU = Math.PI * 2, HALF = Math.PI / 2;
 
 export function buildCity({ scene, track, world, rnd, assets }) {
   const F = track.floor, plan = F.plan, X = F.X, Z = F.Z, city = plan.city, sea = city === 'mumbai', K = makeKit({ scene, track, world, rnd, assets, area: { GX: X, GZ0: -Z, GZ1: Z } }), { std, tex, offs, P, tint, clump, tree, treeLeaf, statics } = K;
-  const span = (a, b) => a + rnd() * (b - a), pick = l => l[Math.floor(rnd() * l.length)], low = world.small, dust = sea ? [0.2, 0.17, 0.13] : [0.36, 0.26, 0.16], wall = (m, strength = 0.7) => walled(m, P.plaster, { strength, dust, dirt: sea ? 1 : 0.85 }),
-    bag = new Bag(scene, { matt: m => wall(m), stone: m => walled(m, P.stone, { size: 30, mean: [0.46, 0.37, 0.25], strength: 1.25, bump: 1.1, dust }) }), houses = makeHouses({ bag, rnd, city, low, wall, shutter: P.shutter.map.image.width > 8 ? P.shutter.map.image : null });
+  const span = (a, b) => a + rnd() * (b - a), pick = l => l[Math.floor(rnd() * l.length)], low = world.small, dust = sea ? [0.2, 0.17, 0.13] : [0.36, 0.26, 0.16], wall = (m, strength = 0.7) => walled(m, P.plaster, { strength, dust, dirt: sea ? 1 : 0.85, lite: low }),
+    bag = new Bag(scene, { matt: m => wall(m), stone: m => walled(m, P.stone, { size: 30, mean: [0.46, 0.37, 0.25], strength: 1.25, bump: 1.1, dust, lite: low }) }), houses = makeHouses({ bag, rnd, city, low, wall, shutter: P.shutter.map.image.width > 8 ? P.shutter.map.image : null });
   const put = (g, c, f, m) => bag.put(g, c, f, m), box = (w, h, d, x, y, z, c, f) => bag.put(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c, f);
 
   // ---------- the ground ----------
@@ -33,7 +33,7 @@ export function buildCity({ scene, track, world, rnd, assets }) {
   const shore = [], land = []; if (sea) for (let x = -600; x <= 600; x += 120) shore.push([x, seaAt(x)]);
   if (sea) for (let x = -602; x < 602; x += 43) { const a = -404, b = seaAt(x) + 1, c = seaAt(x + 43) + 1, g = rect(0, 0, 1, 1).toNonIndexed(), p = [x, a, x, b, x + 43, a, x, b, x + 43, c, x + 43, a]; for (let i = 0; i < 6; i++) g.attributes.position.setXYZ(i, p[i * 2], 0, p[i * 2 + 1]); land.push(g); } else land.push(rect(X / 2, 0, X * 3 + 4, Z * 2 + 60));
   const TAR = sea ? { pic: P.tar, size: 34, mean: [0.125, 0.122, 0.118] } : { pic: P.tarpale, size: 40, mean: [0.2, 0.182, 0.155] };
-  flat(land, grounded(tex(TAR.pic, { normalScale: new THREE.Vector2(1.2, 1.2), color: sea ? tint(0.92, 0.91, 0.9) : tint(0.95, 0.93, 0.9) }), { mean: TAR.mean, dust, dusty: sea ? 0.14 : 0.36, fine: sea ? 0.25 : 0.75 }), TAR.size, 0, 0);
+  flat(land, grounded(tex(TAR.pic, { normalScale: new THREE.Vector2(1.2, 1.2), color: sea ? tint(0.92, 0.91, 0.9) : tint(0.95, 0.93, 0.9) }), { mean: TAR.mean, dust, dusty: sea ? 0.14 : 0.36, fine: sea ? (low ? 0 : 0.25) : 0.75 }), TAR.size, 0, 0);
   // footpaths. The ones along the sea follow the wall
   const paths = zones('path').filter(q => !(sea && q.z + q.d / 2 > 430)).map(q => rect(q.x, q.z, q.w, q.d)), market = sea ? [] : zones('path').filter(q => q.x === 0 && q.z === 0).map(q => rect(q.x, q.z, q.w, q.d));
   if (sea) paths.push(strip(shore, 30, 1)); flat(sea ? paths : paths.filter((g, i) => zones('path')[i] && !(zones('path')[i].x === 0 && zones('path')[i].z === 0)), grounded(tex(P.path, { color: sea ? tint(1, 0.95, 0.88) : tint(1.08, 0.82, 0.62), ...offs(1) }), { mean: [0.33, 0.315, 0.295], dust, dusty: sea ? 0.25 : 0.45, blend: 0.08, fine: 0 }), 22, 0.01);

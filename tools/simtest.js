@@ -18,7 +18,7 @@ function laps(T, spec, skill, lane = 0) {
 }
 
 MAPS.forEach((M, mi) => {
-  if (onlyMap && M.id !== onlyMap) return;
+  if (M.cfg.floor || (onlyMap && M.id !== onlyMap)) return;      // open floors: see floortest.js
   const T = trackFor(mi);
   let minR = 1e9, at = 0, minSep = 1e9, sep = '', box = [1e9, -1e9, 1e9, -1e9];
   for (let i = 0; i < T.n; i++) {

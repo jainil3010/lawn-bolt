@@ -9,6 +9,7 @@ const DT = 1 / 60, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 let bad = 0;
 const check = (ok, what) => { if (!ok) { bad++; console.log('  FAIL', what); } };
 MAPS.forEach((m, mi) => CARS.forEach(car => {
+  if (m.cfg.floor) return;      // open floors: see floortest.js
   const T = trackFor(mi), who = `${m.name} / ${car.name}`, off = s => Math.abs(wrap(s.h - T.heading[Math.round(s.idx) % T.n]));
   const start = flip => { const s = new CarSim(T, car.spec, REAL), p = trackPoint(T, T.n * 0.1, 0); s.reset(p.x, p.z, p.h + (flip ? Math.PI : 0)); return s; };
   const backwards = s => { const want = T.heading[(Math.round(s.idx) - 12 + T.n) % T.n] + Math.PI; return { steer: Math.max(-1, Math.min(1, wrap(want - s.h) * 3)), throttle: s.vf < 16 ? 1 : 0, brake: 0 }; };

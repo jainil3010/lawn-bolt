@@ -2,6 +2,8 @@
 // Pure data (no three.js): the browser, the server and the test tools all read this file.
 // What each place looks like is in garden.js, vegpatch.js and workshop.js.
 import { buildTrack } from './trackcore.js';
+import { Floor } from './floor.js';
+import { MALL, MALL_ROUTE } from './mallplan.js';
 
 const COMMON = {
   // Scale: the cars are RC size, and 1 unit is about 10 cm (a car is ~4 units long).
@@ -102,6 +104,15 @@ export const MAPS = [
       crateRows: [70, 235, 420, 590, 736, 930, 1140, 1440, 1560, 1700, 1860, 2050],
     },
   },
+  {
+    // An open floor: no road, just gates. The points are only the middle line; the floor plan is in mallplan.js, the rules in floor.js.
+    id: 'mall', name: 'Sabarmati Square', blurb: 'A busy shopping mall with no road. Follow the arrow through the gates, find your own way and mind the people.', place: 'mall',
+    ground: { road: 'tile', loose: 'carpet', off: 'carpet' }, air: 'mall',
+    cfg: {
+      ...COMMON, points: MALL_ROUTE, ramps: [], dirt: [], floor: MALL, crowd: { seed: 7, walkers: 96 },
+      crateLats: [-9, -3, 3, 9], crateRows: [60, 250, 430, 600, 790, 985, 1150, 1330, 1500, 1690, 1880, 2080],
+    },
+  },
 ];
 
 const built = new Map();
@@ -109,6 +120,6 @@ export const clampMap = i => (Number.isInteger(i) && i >= 0 && i < MAPS.length ?
 // The finished track for a map, worked out once.
 export function trackFor(i) {
   i = clampMap(i);
-  if (!built.has(i)) { const t = buildTrack(MAPS[i].cfg); t.map = MAPS[i]; built.set(i, t); }
+  if (!built.has(i)) { const t = buildTrack(MAPS[i].cfg); t.map = MAPS[i]; if (t.cfg.floor) t.floor = new Floor(t.cfg.floor, t); built.set(i, t); }
   return built.get(i);
 }

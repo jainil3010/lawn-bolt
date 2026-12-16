@@ -3,7 +3,8 @@
 import { gridSlot, autopilot, nearest } from './public/js/trackcore.js';
 import { CARS, carAt } from './public/js/cars.js';
 import { CarSim } from './public/js/physics.js';
-import { RULES, ahead as gapTo, crateAt, touches } from './public/js/items.js';
+import { RULES, ahead as gapTo, crateAt, touches, lapSpot } from './public/js/items.js';
+import { floorpilot } from './public/js/floor.js';
 
 const NAMES = ['Sprocket', 'Biscuit', 'Wobble', 'Nettle', 'Pickle', 'Gizmo', 'Tumble'];
 const STEP = 1 / 60;
@@ -25,7 +26,22 @@ export function gridBot(bot, slot, track) {
   const g = gridSlot(track, slot);
   bot.sim = new CarSim(track, carAt(bot.car).spec);
   bot.sim.reset(g.x, g.z, g.h);
-  Object.assign(bot, { simT: 1, lane: (Math.random() - 0.5) * 6, laneT: 0, lapsDone: 0, lapStart: 0, best: null, useAt: 0, stuckT: 0, startDelay: 0.1 + Math.random() * 0.4, skipLap: false, seen: new Map() });
+  Object.assign(bot, { simT: 1, lane: (Math.random() - 0.5) * 6, laneT: 0, lapsDone: 0, lapStart: 0, best: null, useAt: 0, stuckT: 0, startDelay: 0.1 + Math.random() * 0.4, skipLap: false, seen: new Map(), mem: {}, aim: null, shy: true, shyGate: -1 });
+}
+
+// On an open floor: keep a side of the way, go for a crate when empty-handed, and steer round traps.
+function steerOnFloor(bot, api, around, bomb) {
+  const s = bot.sim, F = api.track.floor, fx = Math.sin(s.h), fz = Math.cos(s.h), front = q => (q.x - s.x) * fx + (q.z - s.z) * fz;
+  if (s.gateN !== bot.shyGate) { bot.shyGate = s.gateN; bot.shy = Math.random() > 0.4; }          // at each gate: through the shop this time, or round it?
+  if (bot.laneT > 0) return;
+  bot.laneT = 0.35 + Math.random() * 0.3; bot.aim = null; if (Math.random() < 0.1) bot.lane = (Math.random() - 0.5) * 22;
+  let best = 62;
+  if (!bot.item) for (const c of api.crates) if (api.up(c.i)) { const r = Math.hypot(c.x - s.x, c.z - s.z), f = front(c); if (f > 4 && r < best && f / r > 0.72 && F.ray(s.x, s.z, c.x, c.z, 1.6) >= 1) { best = r; bot.aim = [c.x, c.z]; } }
+  if (bomb) {                                        // the bomb is on us: go for the nearest car in front
+    const far = o => Math.hypot(o.x - s.x, o.z - s.z), prey = around.map(a => a.o).filter(o => front(o) > 0).sort((a, b) => far(a) - far(b))[0]; if (prey && far(prey) < 50) bot.aim = [prey.x, prey.z];
+  }
+  const spotted = e => { if (!bot.seen.has(e.eid)) bot.seen.set(e.eid, Math.random() < (e.kind === 'fake' ? bot.skill * 0.7 : bot.skill)); return bot.seen.get(e.eid); };
+  bot.mem.traps = api.ents.filter(e => DODGE[e.kind] && e.down !== false && spotted(e)).map(e => ({ x: e.x, z: e.z, vx: 0, vz: 0, clear: e.half ? e.half + 1.5 : DODGE[e.kind] }));
 }
 
 export const botState = b => {
@@ -39,7 +55,7 @@ export function tickBot(bot, dt, api) {
   if (bot.startDelay > 0) { bot.startDelay -= dt; bot.simT += dt * 1000; return; }
   const others = api.others(bot);
   const around = others.map(o => {                                    // distance along the track, + is ahead
-    let d = nearest(track, o.x, o.z).s - s.idx;
+    let d = (track.floor ? lapSpot(track, o.p) : nearest(track, o.x, o.z).s) - s.idx;
     d = ((d % track.n) + track.n) % track.n; if (d > track.n / 2) d -= track.n;
     return { o, d: d * track.spacing };
   });
@@ -48,7 +64,8 @@ export function tickBot(bot, dt, api) {
 
   // --- choose a lane: towards a crate when empty-handed, away from puddles, round slower cars
   bot.laneT -= dt;
-  if (bot.laneT <= 0) {
+  if (track.floor) steerOnFloor(bot, api, around, bomb);
+  else if (bot.laneT <= 0) {
     bot.laneT = 0.35 + Math.random() * 0.3;
     if (Math.random() < 0.12) bot.lane = (Math.random() - 0.5) * 6;
     const ahead = sIdx => { const d = (((sIdx - s.idx) % track.n) + track.n) % track.n; return d * track.spacing; };
@@ -72,7 +89,9 @@ export function tickBot(bot, dt, api) {
     bot.lane = Math.max(-5, Math.min(5, bot.lane));
   }
 
-  const inp = autopilot(track, s.idx, s.x, s.z, s.h, s.vf, bot.finished ? 0.4 : bot.skill, bot.lane, s.spec.ai);
+  const inp = track.floor ? floorpilot(track, s, { skill: bot.finished ? 0.4 : bot.skill, lane: bot.lane, shy: bot.shy, ai: s.spec.ai, crowd: api.crowd, mem: bot.mem, aim: bot.aim, dt })
+    : autopilot(track, s.idx, s.x, s.z, s.h, s.vf, bot.finished ? 0.4 : bot.skill, bot.lane, s.spec.ai);
+  s.crowd = api.crowd;
   if (bot.finished && s.vf > 16 && !inp.jump) inp.throttle = 0;
   if (s.air) { inp.throttle = 1; inp.brake = 0; inp.steer = 0; }
 
@@ -93,7 +112,7 @@ export function tickBot(bot, dt, api) {
   // --- use the item when it makes sense, or anyway after a while
   if (bot.item && !bot.finished && api.now > bot.useAt) {
     const near = (a, b) => around.some(e => e.d > a && e.d < b);
-    const straight = Math.abs(track.curv[Math.round(s.idx + 25) % track.n]) < 1 / 90;
+    const straight = track.floor ? !bot.mem.slow : Math.abs(track.curv[Math.round(s.idx + 25) % track.n]) < 1 / 90;
     const threat = bomb || api.ents.some(e => (e.kind === 'dart' && e.owner !== bot.id) || (e.kind === 'drone' && e.target === bot.id && e.hover > 0) || (e.kind === 'ball' && Math.abs(gapTo(track, s.idx, e.s)) < 25));
     const trap = api.ents.some(e => DODGE[e.kind] && e.down !== false && e.owner !== bot.id && Math.hypot(e.x - s.x, e.z - s.z) < 16 && (e.x - s.x) * Math.sin(s.h) + (e.z - s.z) * Math.cos(s.h) > 4);
     const behind = near(-40, -4);

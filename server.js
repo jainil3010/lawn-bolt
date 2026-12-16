@@ -14,6 +14,7 @@ import { ITEMS, SELF, RULES, rollItem, makeEnt, stepEnt, aimBalloon, bumping, la
 import { carAt, clampCar } from './public/js/cars.js';
 import { clampMap, trackFor } from './public/js/maps.js';
 import { nearest, gapAt } from './public/js/trackcore.js';
+import { Crowd } from './public/js/crowd.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -147,7 +148,7 @@ function broadcast(room, msg) {
 
 function roomInfo(room) {
   return {
-    t: 'room', map: room.map, bots: room.bots, code: room.code, host: room.hostId, state: room.state, laps: room.laps, pub: PUBLIC_URL,
+    t: 'room', map: room.map, bots: room.bots, code: room.code, host: room.hostId, state: room.state, laps: room.laps, pub: PUBLIC_URL, clock: room.goAt ? Date.now() - room.goAt : null,      // clock: ms since GO, for the people walking about
     players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, car: p.car, racing: p.racing, bot: !!p.bot })),
   };
 }
@@ -166,7 +167,7 @@ function startRace(room) {
   syncBots(room);
   room.track = trackFor(room.map); room.crates = cratePositions(room.track);
   room.crateUpAt = room.crates.map(() => 0); room.ents = []; room.nextEid = 1; room.tickAt = 0;
-  room.state = 'countdown';
+  room.state = 'countdown'; room.goAt = Date.now() + COUNTDOWN_MS; room.crowd = room.track.floor ? new Crowd(room.track) : null;
   room.results = [];
   const grid = [];
   for (const p of room.players.values()) { p.racing = true; p.finished = false; p.s = null; p.item = null; p.uses = 0; p.shieldUntil = p.immuneUntil = p.safeUntil = p.warpUntil = 0; if (p.bot) gridBot(p, grid.length, room.track); grid.push(p.id); }
@@ -174,7 +175,7 @@ function startRace(room) {
   broadcast(room, { t: 'countdown', ms: COUNTDOWN_MS, grid, laps: room.laps, map: room.map });
   room.goTimer = setTimeout(() => {
     room.state = 'racing';
-    room.startedAt = Date.now();
+    room.startedAt = room.goAt = Date.now();
     broadcast(room, { t: 'go' });
   }, COUNTDOWN_MS);
 }
@@ -208,6 +209,7 @@ function toLobby(room) {
   clearTimers(room);
   room.state = 'lobby';
   room.results = [];
+  room.goAt = 0;
   for (const p of room.players.values()) { p.racing = false; p.finished = false; p.s = null; p.item = null; }
   syncBots(room);
   broadcast(room, roomInfo(room));
@@ -320,7 +322,7 @@ function useItem(room, p) {
 
   if (item === 'swap') {
     if (!next) { give(p, 'bubble'); return refuse('Nobody ahead of you: it turned into a Bubble Guard'); }
-    const busy = q => (q.s[10] & (32 | 64 | 128 | 256)) || Math.abs(q.s[9]) > 0.2 || now < q.safeUntil || now < q.warpUntil || gapAt(T, nearest(T, q.s[0], q.s[1], spotOf(room, q), 30).s);
+    const busy = q => (q.s[10] & (32 | 64 | 128 | 256)) || Math.abs(q.s[9]) > 0.2 || now < q.safeUntil || now < q.warpUntil || !T.floor && gapAt(T, nearest(T, q.s[0], q.s[1], spotOf(room, q), 30).s);
     if (busy(p) || busy(next) || now < next.immuneUntil) return refuse('Not right now. Try again in a moment');
     const shielded = now < next.shieldUntil;
     strike(room, next, 'swap', p);
@@ -343,7 +345,7 @@ function useItem(room, p) {
       if (!near) return refuse('Nobody to stick it on');
       msg.on = near.id;
     }
-    if (item === 'balloon') { const car = q => ({ s: spotOf(room, q), v: q.s[3], lat: nearest(T, q.s[0], q.s[1], spotOf(room, q), 30).lat }); Object.assign(msg, aimBalloon(T, car(p), rest.map(car))); }
+    if (item === 'balloon') { const car = q => ({ s: spotOf(room, q), v: q.s[3], lat: T.floor ? 0 : nearest(T, q.s[0], q.s[1], spotOf(room, q), 30).lat, x: q.s[0], z: q.s[1], h: q.s[2] }); Object.assign(msg, aimBalloon(T, car(p), rest.map(car))); }
     room.ents.push(makeEnt(T, item, msg, p.id));
   } else if (item === 'bubble') p.shieldUntil = now + RULES.bubbleMs;
   else if (item === 'ghost') p.safeUntil = now + RULES.ghostMs;
@@ -399,13 +401,14 @@ function tickRoom(room, now) {
     const dt = TICK_MS / 1000;
     tickEnts(room, dt, standings(room).map(p => ({ id: p.id, x: p.s[0], z: p.s[1], s: spotOf(room, p) })), now);
     const api = {
-      track: room.track, crates: room.crates, now, startedAt: room.startedAt, laps: room.laps, ents: room.ents,
+      track: room.track, crates: room.crates, crowd: room.crowd, now, startedAt: room.startedAt, laps: room.laps, ents: room.ents,
       up: i => now >= room.crateUpAt[i],
-      others: b => racers.filter(p => p !== b && p.s && !away(p, now)).map(p => ({ id: p.id, x: p.s[0], z: p.s[1], h: p.s[2], v: p.s[3], y: p.s[7], m: carAt(p.car).spec.mass })),
+      others: b => racers.filter(p => p !== b && p.s && !away(p, now)).map(p => ({ id: p.id, x: p.s[0], z: p.s[1], h: p.s[2], v: p.s[3], y: p.s[7], p: p.s[5], m: carAt(p.car).spec.mass })),
       takeCrate: (b, i) => takeCrate(room, b, i), use: b => useItem(room, b), leads: b => standings(room)[0] === b, isNext: (b, far) => { const o = standings(room), k = o.indexOf(b); return k > 0 && (o[k - 1].s[5] - b.s[5]) * room.track.length > far; },
       hit: (b, e) => { if (room.ents.includes(e)) entHit(room, b, e); },
       finish: (b, time, best) => recordFinish(room, b, time, best),
     };
+    if (room.crowd) room.crowd.move((room.tickAt - room.startedAt) / 1000, dt, racers.filter(p => p.s && !away(p, now)).map(p => ({ x: p.s[0], z: p.s[1], vx: Math.sin(p.s[2]) * p.s[3], vz: Math.cos(p.s[2]) * p.s[3], y: p.s[7] })));
     for (const b of racers) if (b.bot) {
       if (room.state !== 'racing') return;
       tickBot(b, dt, api);

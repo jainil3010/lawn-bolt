@@ -1,5 +1,5 @@
 // Runs a whole race over the network with one driving client and 7 computer cars, then
-// reports what the power-ups did:  node tools/racetest.js [map 0-3] [car 0-3] [items]   (starts its own server on port 3900)
+// reports what the power-ups did:  node tools/racetest.js [map 0-4] [car 0-3] [items]   (starts its own server on port 3900)
 // items: only these come out of the crates, for example  swap,bomb,rocket
 process.env.PORT = process.env.PORT || '3900'; process.env.LB_TEST = '1';
 const { started } = await import('../server.js');
@@ -10,13 +10,16 @@ const { MAPS, trackFor } = await import('../public/js/maps.js');
 const { CARS } = await import('../public/js/cars.js');
 const map = Number(process.argv[2]) || 0, car = Number(process.argv[3]) || 0;
 const { CarSim } = await import('../public/js/physics.js');
+const { floorpilot } = await import('../public/js/floor.js');
+const { Crowd } = await import('../public/js/crowd.js');
 const { ITEMS, SELF, cratePositions, crateAt, lapSpot, makeEnt, stepEnt, touches } = await import('../public/js/items.js');
 const REAL = process.env.REAL === '1';       // REAL=1: the four-tyre driving
 const T = trackFor(map), crates = cratePositions(T), sim = new CarSim(T, CARS[car].spec, REAL);
 const ws = new WebSocket(`ws://localhost:${port}`);
 const send = o => ws.send(JSON.stringify(o));
 const only = process.argv[4] ? process.argv[4].split(',') : null;
-const n = {}, inc = k => { n[k] = (n[k] || 0) + 1; };
+if (T.floor) sim.crowd = new Crowd(T);
+const mem = {}, n = {}, inc = k => { n[k] = (n[k] || 0) + 1; };
 const cars = new Map(), faults = [], fault = w => faults.push(w), swaps = [], moved = new Map(); let uses = 0;
 let id, racing = false, laps = 2, item = null, itemT = 0, simT = 1, t = 0, t0 = 0, done = false; const upAt = crates.map(() => 0), ents = new Map(), pos = new Map();
 ws.on('open', () => send({ t: 'join', room: '', name: 'Check', color: 0, car, map }));
@@ -50,7 +53,8 @@ function tick() {
   const now = Date.now();
   while (t < now) {
     t += 1000 / 60; simT += 1000 / 60;
-    sim.step(1 / 60, autopilot(T, sim.idx, sim.x, sim.z, sim.h, sim.vf, 0.6, 1.5, sim.spec.ai), null);
+    if (sim.crowd) sim.crowd.move((t - t0) / 1000, 1 / 60, [...pos.values()].map(c => ({ x: c.x, z: c.z, vx: 0, vz: 0, y: 0 })).concat({ x: sim.x, z: sim.z, vx: sim.vx, vz: sim.vz, y: sim.y }));
+    sim.step(1 / 60, T.floor ? floorpilot(T, sim, { skill: 0.6, ai: sim.spec.ai, crowd: sim.crowd, mem }) : autopilot(T, sim.idx, sim.x, sim.z, sim.h, sim.vf, 0.6, 1.5, sim.spec.ai), null);
     for (const e of ents.values()) { if (!stepEnt(T, e, 1 / 60, [...pos.values(), { id, x: sim.x, z: sim.z }])) ents.delete(e.eid); if (!(sim.flags() & 384) && touches(e, id, sim.x, sim.z, sim.y) && now - lastHit > 300) { lastHit = now; send({ t: 'hit', eid: e.eid }); } }
     if (!item && !fin) { const c = crateAt(crates, i => now > upAt[i], sim.x, sim.z, sim.y); if (c >= 0) { upAt[c] = now + 500; send({ t: 'crate', i: c }); } }
   }
@@ -58,4 +62,4 @@ function tick() {
   send({ t: 's', d: [sim.x, sim.z, sim.h, sim.vf, sim.steer, sim.prog, simT, sim.y, sim.pitch, sim.roll, sim.flags()] });
   if (!fin && sim.prog >= laps) { fin = true; send({ t: 'finish', time: now - t0, best: 30000 }); }
 }
-setTimeout(() => { console.log('timed out', n); process.exit(1); }, 230000);
+setTimeout(() => { console.log('timed out', n); process.exit(1); }, 290000);

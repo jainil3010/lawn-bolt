@@ -9,6 +9,7 @@ const REAL = process.env.REAL === '1';       // REAL=1: the four-tyre driving
 const DT = 1 / 60; let bad = 0, n = 0;
 const check = (ok, what) => { n++; if (!ok) { bad++; console.log('  FAIL', what); } };
 MAPS.forEach((M, mi) => {
+  if (M.cfg.floor) return;      // open floors: see floortest.js
   const T = trackFor(mi);
   for (const g of T.gaps) {
     console.log(`== ${M.name}: gap of ${(g.b - g.a).toFixed(1)} at ${g.a.toFixed(0)}`);

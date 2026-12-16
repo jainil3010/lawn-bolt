@@ -6,7 +6,7 @@ import { CARS } from '../public/js/cars.js';
 import { CarSim } from '../public/js/physics.js';
 const [onlyMap, onlyCar] = process.argv.slice(2);
 let bad = 0;
-export const fingers = (i, s) => { const on = s.k || (s.k = { steer: 0 }); const a = Math.abs(i.steer); if (a > 0.3) on.steer = Math.sign(i.steer); else if (a < 0.12 || Math.sign(i.steer) !== on.steer) on.steer = 0; return { ...i, steer: on.steer, throttle: i.throttle > 0.3 ? 1 : 0, brake: i.brake > 0.3 ? 1 : 0 }; };
+const fingers = (i, s) => { const on = s.k || (s.k = { steer: 0 }); const a = Math.abs(i.steer); if (a > 0.3) on.steer = Math.sign(i.steer); else if (a < 0.12 || Math.sign(i.steer) !== on.steer) on.steer = 0; return { ...i, steer: on.steer, throttle: i.throttle > 0.3 ? 1 : 0, brake: i.brake > 0.3 ? 1 : 0 }; };
 function run(T, spec, real, hand, skill) {
   const c = new CarSim(T, spec, real), g = gridSlot(T, 0); c.reset(g.x, g.z, g.h); const st = {}, times = [];
   let t = 0, n = 0, t0 = 0, flips = 0, wasF = false, spins = 0, spun = false, off = 0, hits = 0, wasW = 0, odd = false;
@@ -22,7 +22,7 @@ function run(T, spec, real, hand, skill) {
 }
 const avg = r => (r.times.length > 1 ? (r.times[1] + (r.times[2] || r.times[1])) / 2 : NaN);
 MAPS.forEach((M, mi) => {
-  if (onlyMap && String(mi) !== onlyMap) return; const T = trackFor(mi); console.log('== ' + M.name);
+  if (M.cfg.floor || (onlyMap && String(mi) !== onlyMap)) return; const T = trackFor(mi); console.log('== ' + M.name);
   for (const car of CARS) {
     if (onlyCar && onlyCar !== car.id) continue;
     const easy = run(T, car.spec, false, 'smooth', 0.75), smooth = run(T, car.spec, true, 'smooth', 0.75), keys = run(T, car.spec, true, 'fingers', 0.7), keysEasy = run(T, car.spec, false, 'fingers', 0.7);

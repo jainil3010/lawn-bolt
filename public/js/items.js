@@ -40,7 +40,7 @@ export const RULES = {
   bubbleMs: 8000,
   immuneMs: 2500,        // after a hit you cannot be hit again for this long
   ballSpeed: 58, ballMs: 8000, ballRadius: 2.5,
-  marblesMs: 22000, marblesHalf: 4.8, marblesDeep: 1.9, marblesHits: 3,     // how far they spread to each side and along the road; gone after this many cars
+  marblesMs: 22000, marblesHalf: 4.8, marblesWide: 8.5, marblesDeep: 1.9, marblesHits: 3,     // how far they spread to each side and along the road; gone after this many cars
   fakeMs: 30000, fakeRadius: 2.4,
   balloonFlyMs: 750, wetMs: 11000, wetRadius: 3, burstRadius: 3.6,
   droneSpeed: 92, droneMs: 26000, droneHover: 1.4,      // it hangs over the leader this long (seconds) before it strikes
@@ -52,7 +52,7 @@ export const RULES = {
 export function cratePositions(track) {
   const out = [];
   for (const m of track.cfg.crateRows) {
-    for (const lat of [-4.4, -1.5, 1.5, 4.4]) {
+    for (const lat of track.cfg.crateLats || [-4.4, -1.5, 1.5, 4.4]) {
       const s = m / track.spacing, p = trackPoint(track, s, lat);
       out.push({ i: out.length, s, lat, x: p.x, y: p.y, z: p.z });
     }
@@ -75,7 +75,7 @@ export function rollItem(rank, total, rnd = Math.random, allow = () => true) {
 }
 
 // Height of whatever lies under a point: where a puddle comes to rest.
-export function floorAt(track, x, z) { const n = nearest(track, x, z); return groundAt(track, n.s, n.lat); }
+export function floorAt(track, x, z) { if (track.floor) return track.floor.height(x, z); const n = nearest(track, x, z); return groundAt(track, n.s, n.lat); }
 
 // Road height for something that flies or rolls: straight on across a gap, and over ramps.
 const rideY = (track, s, lat) => (gapAt(track, s) ? roadY(track, s) : groundAt(track, s, lat));
@@ -90,6 +90,7 @@ export const ahead = (track, a, b) => { let d = wrapS(track, b - a); if (d > tra
 // m: { eid, x, z, h, s (lap spot of the thrower), ... }.
 export function makeEnt(track, kind, m, owner) {
   const e = { eid: m.eid, kind, owner, age: 0, x: m.x, y: 0, z: m.z, h: m.h || 0 };
+  if (track.floor) return placeOnFloor(track, kind, m, e);
   const n = nearest(track, m.x, m.z, m.s ?? -1, 30);
   if (kind === 'dart') { e.s = n.s + 4 / track.spacing; e.lat = n.lat; placeDart(track, e); }
   else if (kind === 'ball') { e.s = n.s; e.vx = Math.sin(e.h) * RULES.ballSpeed; e.vz = Math.cos(e.h) * RULES.ballSpeed; e.y = rideY(track, n.s, n.lat); e.bounces = 0; }
@@ -104,9 +105,50 @@ export function makeEnt(track, kind, m, owner) {
   return e;
 }
 
+// The same things on an open floor, where there is no road to follow: e.gate is the gate they go to next.
+function placeOnFloor(track, kind, m, e) {
+  const F = track.floor; e.s = m.s ?? 0; e.gate = F.nextGate(e.s / track.n); e.y = F.height(e.x, e.z);
+  if (kind === 'dart') { e.x += Math.sin(e.h) * 4; e.z += Math.cos(e.h) * 4; if (F.touch(e.x, e.z, 0.7, 1)) { e.x = m.x; e.z = m.z; } }
+  else if (kind === 'ball') { e.vx = Math.sin(e.h) * RULES.ballSpeed; e.vz = Math.cos(e.h) * RULES.ballSpeed; e.bounces = 0; if (F.touch(e.x, e.z, 1.1, 1)) { e.x = m.x - Math.sin(e.h) * 4; e.z = m.z - Math.cos(e.h) * 4; } }
+  else if (kind === 'drone') { e.lat = 0; e.s = nearest(track, e.x, e.z, e.s, 45).s; e.target = m.target; e.hover = 0; e.y = 3; }
+  else if (kind === 'bomb') { e.on = m.on; e.from = e.owner; e.heldMs = 0; }
+  else if (kind === 'balloon') { Object.assign(e, { x0: m.x, y0: m.y + 1.5, z0: m.z, x1: m.x1, z1: m.z1, down: false }); e.y1 = F.height(m.x1, m.z1); e.y = e.y0; }
+  else if (kind === 'marbles') { e.hits = 0; e.half = RULES.marblesWide; }              // nothing to stop them: they roll far on the tiles
+  return e;
+}
+const passGate = (F, e, x, z) => { if (F.through(e.gate, x, z, e.x, e.z)) e.gate = (e.gate + 1) % F.gates.length; };
+const turnTo = (h, to, most) => h + Math.max(-most, Math.min(most, Math.atan2(Math.sin(to - h), Math.cos(to - h))));
+
+// A dart on an open floor: follows the way to the next gate, and turns towards a car it can see in front of it.
+function dartOnFloor(track, d, dt, cars) {
+  const F = track.floor; d.age += dt * 1000; let near = 60, want = F.way(d.gate, d.x, d.z);
+  for (const c of cars) {
+    if (c.id === d.owner) continue;
+    const dx = c.x - d.x, dz = c.z - d.z, r = Math.hypot(dx, dz);
+    if (r >= near || (dx * Math.sin(d.h) + dz * Math.cos(d.h)) / (r || 1) < 0.6 || F.ray(d.x, d.z, c.x, c.z, 0.3, 1) < 0.97) continue;
+    near = r; want = Math.atan2(dx, dz);
+  }
+  d.h = turnTo(d.h, want, 4.2 * dt); const x = d.x, z = d.z, go = RULES.dartSpeed * dt; d.x += Math.sin(d.h) * go; d.z += Math.cos(d.h) * go;
+  const t = F.touch(d.x, d.z, 0.7, 1);
+  if (t) {                                           // skims along a wall, breaks when it hits one head-on
+    d.x += t.nx * t.deep; d.z += t.nz * t.deep; if (Math.sin(d.h) * t.nx + Math.cos(d.h) * t.nz < -0.75) return false;
+    const side = Math.atan2(t.nz, -t.nx); d.h = turnTo(d.h, Math.cos(side - d.h) < 0 ? side + Math.PI : side, 9 * dt);
+  }
+  passGate(F, d, x, z); d.y = F.height(d.x, d.z); d.s = F.share(d.gate, d.x, d.z) * track.n;
+  return d.age < RULES.dartMs;
+}
+
 // Where a water balloon should come down: on the next car ahead if there is one in reach, else a good throw up the road.
 // you and cars: { s, lat, v }
 export function aimBalloon(track, you, cars, rnd = Math.random) {
+  if (track.floor) {                                 // you and cars: { x, z, h, v }
+    const T = RULES.balloonFlyMs / 1000, F = track.floor, far = Math.max(22, you.v * T + 24); let x1 = you.x + Math.sin(you.h) * far, z1 = you.z + Math.cos(you.h) * far, near = 72;
+    for (const c of cars) {
+      const dx = c.x - you.x, dz = c.z - you.z, r = Math.hypot(dx, dz);
+      if (r < near && r > 6 && (dx * Math.sin(you.h) + dz * Math.cos(you.h)) / r > 0.5) { near = r; x1 = c.x + Math.sin(c.h) * c.v * T; z1 = c.z + Math.cos(c.h) * c.v * T; }
+    }
+    x1 += (rnd() - 0.5) * 2; z1 += (rnd() - 0.5) * 2; const k = Math.max(0, F.ray(you.x, you.z, x1, z1, 1, 8) - 0.02); return { x1: you.x + (x1 - you.x) * k, z1: you.z + (z1 - you.z) * k, s1: 0 };
+  }
   const T = RULES.balloonFlyMs / 1000; let d = Math.max(22, you.v * T + 24), lat = you.lat + (rnd() - 0.5) * 3, near = 72;
   for (const c of cars) { const g = ahead(track, you.s, c.s); if (g > 8 && g < near) { near = g; d = g + Math.max(0, c.v) * T; lat = c.lat + (rnd() - 0.5) * 1.6; } }
   const s1 = wrapS(track, you.s + d / track.spacing), p = trackPoint(track, s1, Math.max(-6, Math.min(6, lat)));
@@ -130,7 +172,12 @@ export function stepEnt(track, e, dt, cars) {
 }
 
 function rollBall(track, e, dt) {
-  e.x += e.vx * dt; e.z += e.vz * dt;
+  const ox = e.x, oz = e.z; e.x += e.vx * dt; e.z += e.vz * dt;
+  if (track.floor) {
+    const F = track.floor, t = F.touch(e.x, e.z, 1.1, 1);
+    if (t) { e.x += t.nx * t.deep; e.z += t.nz * t.deep; const vn = e.vx * t.nx + e.vz * t.nz; if (vn < 0) { e.vx -= 2 * vn * t.nx; e.vz -= 2 * vn * t.nz; e.bounces++; } }
+    passGate(F, e, ox, oz); e.h = Math.atan2(e.vx, e.vz); e.y = F.height(e.x, e.z); e.s = F.share(e.gate, e.x, e.z) * track.n; return;
+  }
   const n = nearest(track, e.x, e.z, e.s, 12), lim = track.cfg.wallOffset - 1.1;
   if (Math.abs(n.lat) > lim) {
     const g = Math.sign(n.lat), ax = track.nx[n.i] * g, az = track.nz[n.i] * g, over = Math.abs(n.lat) - lim, vn = e.vx * ax + e.vz * az;
@@ -143,6 +190,12 @@ function rollBall(track, e, dt) {
 // A drone takes the short way along the track to its target, then hangs over it for a moment.
 function flyDrone(track, e, dt, cars) {
   const c = cars.find(q => q.id === e.target); if (!c) return false;
+  if (track.floor) {                                 // high up along the middle line, then straight at the car
+    const dx = c.x - e.x, dz = c.z - e.z, r = Math.hypot(dx, dz), go = RULES.droneSpeed * dt;
+    if (r < 80 || e.direct) { e.direct = true; const k = Math.min(1, go / (r || 1)); e.x += dx * k; e.z += dz * k; if (r > 1) e.h = Math.atan2(dx, dz); e.hover = r < 6 ? e.hover + dt : 0; if (r > 190) { e.direct = false; e.s = nearest(track, e.x, e.z).s; } }
+    else { const d = ahead(track, e.s, c.s ?? 0); if (Math.abs(d) < 12) e.direct = true; e.s = wrapS(track, e.s + Math.sign(d || 1) * go / track.spacing); const p = trackPoint(track, e.s, 0); e.x = p.x; e.z = p.z; e.h = p.h + (d < 0 ? Math.PI : 0); }
+    e.y += ((e.hover > 0 ? 5 : r < 30 ? 7 : 22) - e.y) * Math.min(1, 5 * dt); return e.age < RULES.droneMs && e.hover < RULES.droneHover + 0.8;
+  }
   const n = nearest(track, c.x, c.z, c.s ?? -1, 30), d = ahead(track, e.s, n.s), go = RULES.droneSpeed * dt;
   if (Math.abs(d) <= Math.max(3, go)) { e.s = n.s; e.hover += dt; } else { e.s = wrapS(track, e.s + Math.sign(d) * go / track.spacing); e.hover = 0; }
   e.lat += (n.lat - e.lat) * Math.min(1, 6 * dt);
@@ -162,6 +215,7 @@ function placeDart(track, d) { const p = trackPoint(track, d.s, d.lat); d.x = p.
 
 // cars: [{ id, x, z }]
 export function stepDart(track, d, dt, cars) {
+  if (track.floor) return dartOnFloor(track, d, dt, cars);
   d.age += dt * 1000;
   d.s += RULES.dartSpeed * dt / track.spacing;
   const lim = track.cfg.wallOffset - 1.5;
@@ -187,6 +241,6 @@ export function touches(e, carId, x, z, y) {
   if (e.kind === 'balloon') return e.owner !== carId && d < RULES.wetRadius;
   if (e.owner === carId && e.age < 1500) return false;      // time to drive clear of your own trap
   if (e.kind === 'ball') return d < RULES.ballRadius;
-  if (e.kind === 'marbles') { const dx = x - e.x, dz = z - e.z, s = Math.sin(e.h), c = Math.cos(e.h); return Math.abs(dx * s + dz * c) < RULES.marblesDeep + 1 && Math.abs(dx * c - dz * s) < RULES.marblesHalf; }
+  if (e.kind === 'marbles') { const dx = x - e.x, dz = z - e.z, s = Math.sin(e.h), c = Math.cos(e.h); return Math.abs(dx * s + dz * c) < RULES.marblesDeep + 1 && Math.abs(dx * c - dz * s) < (e.half || RULES.marblesHalf); }
   return d < (e.kind === 'fake' ? RULES.fakeRadius : RULES.puddleRadius);
 }

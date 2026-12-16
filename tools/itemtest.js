@@ -25,6 +25,7 @@ for (const total of [1, 2, 5, 8]) for (let rank = 1; rank <= total; rank++) {
 check(rollItem(1, 8, Math.random, id => id === 'swap') === 'swap', 'limiting the pool');
 
 MAPS.forEach((M, mi) => {
+  if (M.cfg.floor) return;      // open floors: see floortest.js
   const T = trackFor(mi), start = bad;
   let far = 0, wet = 0, flips = 0, runs = 0;
   for (const car of CARS) for (let m = 0; m < T.length; m += 37) {

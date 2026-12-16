@@ -11,9 +11,13 @@ const LIFE = {
   birds: { every: [1.8, 5.5], list: [['blackbird', 4, 0.16], ['sparrow', 4, 0.1], ['tit', 3, 0.08], ['pigeon', 2, 0.1]] },
   evening: { every: [5, 13], list: [['owl', 3, 0.16], ['blackbird', 2, 0.1]] },
   indoors: { every: [9, 22], list: [['clank', 1, 0.07]] },
+  city: { every: [2.5, 7], list: [['horn-car', 4, 0.035], ['horn-auto', 3, 0.03], ['horn-bus', 1, 0.03], ['crow', 4, 0.09], ['train', 1, 0.06]] },
+  bazaar: { every: [2, 6], list: [['horn-auto', 6, 0.04], ['horn-car', 2, 0.03], ['chime', 2, 0.06], ['parrot', 3, 0.07], ['crow', 2, 0.07], ['laugh', 2, 0.04], ['cups', 2, 0.05]] },
   mall: { every: [4, 11], list: [['bell', 1, 0.12], ['cups', 4, 0.06], ['laugh', 3, 0.06], ['arre', 1, 0.04]] },
 };
-const ECHO = { birds: 0.16, evening: 0.16, indoors: 0.34, mall: 0.4 };
+const ECHO = { birds: 0.16, evening: 0.16, indoors: 0.34, mall: 0.4, city: 0.18, bazaar: 0.24 };
+// how real vehicles sound: the loop, how loud, and how fast it runs standing still and at speed
+const STREET = { taxi: ['go-car', 0.3], car: ['go-car', 0.26], van: ['go-car', 0.32], auto: ['go-auto', 0.34], scooter: ['go-auto', 0.2], truck: ['go-bus', 0.5], bus: ['go-bus', 0.5], decker: ['go-bus', 0.5] };
 
 // One car's engine: loops recorded at several speeds, faded into each other, pulling and coasting kept apart.
 class Engine {
@@ -104,6 +108,7 @@ export class Mixer {
     for (const [k, v] of [['engines', 0.55], ['effects', 0.8], ['ambience', 0.5]]) { const s = gain(v); this.vol[k].connect(s); s.connect(this.echoIn); }
     this.mine = new Engine(this, false); this.others = Array.from({ length: voices }, () => new Engine(this, true));
     this.road = new Loop(this, this.effects); this.loose = new Loop(this, this.effects); this.off = new Loop(this, this.effects);
+    this.street = Array.from({ length: 4 }, () => { const pan = ctx.createStereoPanner(), dull = ctx.createBiquadFilter(); dull.type = 'lowpass'; pan.connect(dull); dull.connect(this.effects); return { loop: new Loop(this, pan), pan, dull, car: null }; });
     this.squeal = new Loop(this, this.effects); this.wind = new Loop(this, this.effects); this.back = new Loop(this, this.ambience);
   }
 
@@ -163,6 +168,17 @@ export class Mixer {
       o.update(dt, { speed: c.speed, throttle: c.throttle, level: p.level * 0.5, pan: p.pan, dull: p.dull, pitch: SOUND_SPEED / (SOUND_SPEED + clamp(away, -90, 90)) });
     }
 
+    // the nearest vehicles of the real traffic
+    if (this.traffic || this.hadStreet) {
+      this.hadStreet = !!this.traffic; this.nearT = (this.nearT || 0) - dt;
+      if (this.nearT <= 0) {
+        this.nearT = 0.25; const near = this.traffic ? this.traffic.cars.map(c => ({ c, d: Math.hypot(c.x - this.ear.x, c.z - this.ear.z) })).filter(e => e.d < HEAR + 15).sort((a, b) => a.d - b.d).slice(0, 4).map(e => e.c) : [];
+        for (const v of this.street) if (!near.includes(v.car)) v.car = null;
+        for (const c of near) if (!this.street.some(v => v.car === c)) { const v = this.street.find(q => !q.car); v.car = c; v.loop.play(STREET[c.kind][0]); }
+      }
+      for (const v of this.street) { const c = v.car; if (!c) { v.loop.set(0, 1, 0.12); continue; } const p = this.place(c.x, c.z), [n, loud] = STREET[c.kind]; v.loop.play(n); v.loop.set(loud * p.level, 0.72 + c.v * 0.018 + c.seed * 0.12, 0.08); v.pan.pan.setTargetAtTime(clamp(p.pan, -1, 1), this.ctx.currentTime, 0.05); v.dull.frequency.setTargetAtTime(7000 * (1 - p.dull) ** 2 + 300, this.ctx.currentTime, 0.05); }
+    }
+
     // the place
     if (this.air) {
       this.back.play('air-' + this.air); this.back.set(0.24, 1, 0.6); if (!this.room) this.loadRoom();
@@ -178,7 +194,7 @@ export class Mixer {
 const load = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } }, save = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 // how loud each one-off sound is when it is your own
 const LOUD = { pickup: 0.28, turbo: 0.55, grease: 0.4, dart: 0.45, jammer: 0.32, pulse: 0.65, bubble: 0.3, block: 0.4, hit: 0.75, warn: 0.1, ready: 0.34, go: 0.42, lap: 0.26, finish: 0.5, tumble: 0.6, splash: 0.6, boost: 0.4,
-  triple: 0.45, spring: 0.45, rocket: 0.6, marbles: 0.35, fake: 0.35, ball: 0.45, bounce: 0.3, balloon: 0.35, splat: 0.5, bomb: 0.35, tick: 0.2, boom: 0.85, drone: 0.4, zap: 0.5, cut: 0.5, swap: 0.4, ghost: 0.35, hey: 0.4, arre: 0.4, oops: 0.36, gate: 0.2 };
+  triple: 0.45, spring: 0.45, rocket: 0.6, marbles: 0.35, fake: 0.35, ball: 0.45, bounce: 0.3, balloon: 0.35, splat: 0.5, bomb: 0.35, tick: 0.2, boom: 0.85, drone: 0.4, zap: 0.5, cut: 0.5, swap: 0.4, ghost: 0.35, hey: 0.4, arre: 0.4, oops: 0.36, gate: 0.2, bonk: 0.6, 'horn-car': 0.34, 'horn-auto': 0.3, 'horn-bus': 0.4 };
 
 export class GameAudio {
   constructor(phone = false) {
@@ -195,7 +211,7 @@ export class GameAudio {
     try {
       this.ctx = new AC({ latencyHint: 'interactive' });
       try { this.worker = new Worker(new URL('./soundworker.js', import.meta.url), { type: 'module' }); this.worker.onmessage = e => this.keep(e.data.name, e.data); this.worker.onerror = () => this.workHere(); } catch { this.worker = null; }
-      this.mix = new Mixer(this.ctx, n => this.bank(n), this.phone ? 2 : 3); this.applyVolume(); if (this.map) this.mix.setPlace(this.map);
+      this.mix = new Mixer(this.ctx, n => this.bank(n), this.phone ? 2 : 3); this.applyVolume(); if (this.map) this.mix.setPlace(this.map); this.mix.traffic = this.traffic;
       this.mix.master.gain.value = this.muted ? 0 : 1; this.wake();
       for (const n of Object.keys(LOUD).concat('knock', 'clack', 'thud', 'debris', 'shift')) this.bank('!' + n);
     } catch { this.ctx = this.mix = null; }
@@ -212,6 +228,7 @@ export class GameAudio {
 
   setCar(car, show = false) { this.kind = car.sound; if (show) this.demo = 1.5; }        // show: let the new engine rev once
   setMap(map) { this.map = map; if (this.mix) this.mix.setPlace(map); }
+  setTraffic(t) { this.traffic = t; if (this.mix) this.mix.traffic = t; }
   setMuted(m) { this.muted = m; save('lb_muted', m ? '1' : '0'); if (this.mix) this.mix.master.gain.value = m ? 0 : 1; this.wake(); }
   setVolume(kind, v) { this.volume[kind] = v; save('lb_vol_' + kind, String(v)); this.applyVolume(); }
   applyVolume() { if (this.mix) for (const k in this.volume) this.mix.vol[k].gain.setTargetAtTime((this.volume[k] / 70) ** 1.6, this.ctx.currentTime, 0.03); }

@@ -89,9 +89,9 @@ export function tickBot(bot, dt, api) {
     bot.lane = Math.max(-5, Math.min(5, bot.lane));
   }
 
-  const inp = track.floor ? floorpilot(track, s, { skill: bot.finished ? 0.4 : bot.skill, lane: bot.lane, shy: bot.shy, ai: s.spec.ai, crowd: api.crowd, mem: bot.mem, aim: bot.aim, dt })
+  const inp = track.floor ? floorpilot(track, s, { skill: bot.finished ? 0.4 : bot.skill, lane: bot.lane, shy: bot.shy, ai: s.spec.ai, crowd: api.crowd, traffic: api.traffic, mem: bot.mem, aim: bot.aim, dt })
     : autopilot(track, s.idx, s.x, s.z, s.h, s.vf, bot.finished ? 0.4 : bot.skill, bot.lane, s.spec.ai);
-  s.crowd = api.crowd;
+  s.crowd = api.crowd; s.traffic = api.traffic;
   if (bot.finished && s.vf > 16 && !inp.jump) inp.throttle = 0;
   if (s.air) { inp.throttle = 1; inp.brake = 0; inp.steer = 0; }
 

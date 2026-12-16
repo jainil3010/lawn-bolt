@@ -211,6 +211,31 @@ const FOLK = {
 };
 for (const k of Object.keys(FOLK)) MAKE['!' + k] = () => [peak(FOLK[k]())];
 
+// ---------- the streets. Also added at the end of the list ----------
+MAKE['go-car'] = () => [exhaust({ hz: 27, fire: PETROL, rounds: 10, load: 0, rough: 0.5, hiss: 0.5, low: 1500, pipe: [[64, 0.03, 1], [128, 0.02, 0.8], [260, 0.01, 0.4], [900, 0.002, 0.2]] }).map(v => v * 0.6)];
+MAKE['go-auto'] = () => [exhaust({ hz: 19, fire: [[0, 1], [0.09, 0.7], [-0.05, 0.9]], rounds: 12, load: 1, rough: 0.7, hiss: 0.45, low: 3600, pipe: [[150, 0.014, 1], [310, 0.01, 0.9], [620, 0.005, 0.7], [1500, 0.002, 0.35]] }).map(v => v * 0.6)];
+MAKE['go-bus'] = () => [exhaust({ hz: 15, fire: V8, rounds: 5, load: 0, rough: 0.6, hiss: 0.8, low: 1300, pipe: [[44, 0.05, 1.3], [82, 0.03, 1], [165, 0.015, 0.7], [1300, 0.002, 0.2]] }).map(v => v * 0.6)];
+const murmur = (n, people, loud, cut) => { const y = blank(n / RATE), V = [[700, 1200], [420, 1900], [520, 950], [600, 1650], [350, 800]], D = n / RATE; for (let v = 0; v < people; v++) { const f0 = span(95, 250), a = span(0.25, 0.8) * loud; let at = rnd() * D; for (let k = 0; k < 20; k++) { const d = span(0.09, 0.24), p = f0 * span(0.88, 1.16), s = voice(d, t => p * (1 - 0.25 * t), V[Math.floor(rnd() * 5)], bump(d, 0.8)), o = secs(at); for (let i = 0; i < s.length; i++) y[(o + i) % n] += s[i] * a; at += d + (rnd() < 0.2 ? span(0.3, 1.4) : span(0, 0.05)); } } return filt(y, 'low', cut, 0.6, true); };
+MAKE['air-city'] = () => { const n = secs(10); return [0, 1].map(s => {          // waves against the sea wall, and traffic a street away
+  const sea = filt(noise(n), 'low', 620, 0.6, true), far = filt(noise(n), 'low', 130, 0.7, true), o = span(0, 6); for (let i = 0; i < n; i++) { const p = i / n * TAU; sea[i] *= 0.28 + 0.72 * (0.5 + 0.5 * Math.sin(p * 2 + s * 0.9 + 0.6 * Math.sin(p + o))) ** 2; }
+  return even(mix([sea, 0.8], [far, 1.3], [murmur(n, 3, 0.12, 1500), 1]), 0.09); }); };
+MAKE['air-bazaar'] = () => { const n = secs(9); return [0, 1].map(() => even(mix([filt(noise(n), 'low', 150, 0.7, true), 0.9], [filt(noise(n), 'band', 1100, 0.4, true), 0.05], [murmur(n, 10, 0.33, 2400), 1]), 0.09)); };
+const street = (d, taps, tail, f) => { const n = secs(d); return [0, 1].map(s => { const y = filt(shape(noise(n), t => tail * rise(t, 0.015) * fall(t, d / 5)), 'low', f); for (const [t, a] of taps) { const i0 = secs(t * (s ? 1.14 : 1)); for (let i = 0; i < 24; i++) y[i0 + i] += a * (rnd() * 2 - 1) * fall(i, 7); } return peak(y, 0.8); }); };
+MAKE['room-city'] = () => street(0.9, [[0.034, 0.5], [0.059, 0.4], [0.104, 0.25], [0.16, 0.15]], 0.2, 2600);
+MAKE['room-bazaar'] = () => street(1.1, [[0.016, 0.6], [0.027, 0.5], [0.041, 0.4], [0.066, 0.3]], 0.35, 2900);
+const horn = (d, hz, dirt, gaps = []) => { const y = mix(...hz.map(f => [tone(d, () => f, t => rise(t, 0.012) * rise(d - t, 0.03) * 0.5 * (gaps.some(([a, b]) => t > a && t < b) ? 0 : 1), buzz), 1])); return mix([filt(y, 'band', 900 * dirt, 0.6), 1], [filt(y, 'low', 2600), 0.5]); };
+const STREETS = {
+  'horn-car'() { return horn(0.5, [415, 523], 1.2, [[0.16, 0.22]]); },
+  'horn-auto'() { return horn(0.62, [620, 655], 1.7, [[0.12, 0.17], [0.29, 0.34]]); },
+  'horn-bus'() { return join([horn(0.2, [311, 392], 0.9), 0], [horn(0.2, [370, 466], 0.9), 0.2], [horn(0.5, [311, 392], 0.9), 0.4]); },
+  bonk() { return mix([strike(blank(0.7), 0, [[96, 0.06, 1], [210, 0.045, 0.7], [415, 0.07, 0.4], [1130, 0.03, 0.2]]), 1], [hush(0.2, 1300, 0.5, t => fall(t, 0.03)), 0.7]); },
+  crow() { const caw = () => voice(0.26, t => 480 - 260 * t + 40 * Math.sin(t * 190), [1250, 2100], bump(0.26, 0.5)); return join([caw(), 0], [caw(), 0.36], [caw(), 0.74]); },
+  parrot() { return join(...[0, 1, 2].map(k => [tone(0.13, t => 2700 + 700 * Math.sin(t * 26), bump(0.13, 0.7), buzz).map(v => v * 0.6), k * 0.19])); },
+  chime() { const y = blank(1.8); for (let k = 0; k < 5; k++) strike(y, k * 0.16, [[1860, 0.3, 0.7], [2990, 0.16, 0.35], [4700, 0.07, 0.2]], 0.9 - k * 0.1); return y; },
+  train() { const y = blank(2.4); for (let k = 0; k < 4; k++) for (const o of [0, 0.13]) strike(y, k * 0.56 + o, [[92, 0.05, 1], [240, 0.03, 0.5], [900, 0.012, 0.25]], 0.8); return mix([filt(y, 'low', 1400), 1], [hush(2.4, 420, 0.6, t => Math.sin(Math.min(1, t / 2.4) * Math.PI) * 0.6), 1]); },
+};
+for (const k of Object.keys(STREETS)) MAKE['!' + k] = () => [peak(STREETS[k]())];
+
 const made = new Map();
 export const SOUNDS = Object.keys(MAKE);
 export function sound(name) {

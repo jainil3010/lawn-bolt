@@ -10,11 +10,13 @@ import { buildVegPatch } from './vegpatch.js';
 import { buildWorkshop } from './workshop.js';
 import { buildPond } from './pond.js';
 import { buildMall } from './mall.js';
+import { buildCity } from './city.js';
+import { streetSky } from './streetkit.js';
 
-const BUILD = { garden: buildGarden, vegpatch: buildVegPatch, workshop: buildWorkshop, pond: buildPond, mall: buildMall };
+const BUILD = { garden: buildGarden, vegpatch: buildVegPatch, workshop: buildWorkshop, pond: buildPond, mall: buildMall, mumbai: buildCity, ahmedabad: buildCity };
 
 export function createWorld(renderer, assets, mobile = false) {
-  const scene = new THREE.Scene(), world = { scene, map: -1, track: null };
+  const scene = new THREE.Scene(), world = { scene, map: -1, track: null, small: mobile };
   setTextureQuality(Math.min(mobile ? 4 : 8, renderer.capabilities.getMaxAnisotropy()), mobile ? 0.5 : 1);
 
   const sunDir = new THREE.Vector3(0, 1, 0), sun = new THREE.DirectionalLight();
@@ -32,6 +34,7 @@ export function createWorld(renderer, assets, mobile = false) {
     const look = PLACES[name], pmrem = new THREE.PMREMGenerator(renderer); let back, env;
     if (look.sky === 'room') { back = new THREE.Color(0x1c1c1b); env = pmrem.fromScene(roomLight(), 0.02).texture; }
     else if (look.sky === 'mall') { back = new THREE.Color(0x8f8a80); env = pmrem.fromScene(mallLight(), 0.015).texture; }
+    else if (look.paint) { back = streetSky({ ...look.paint, sunDir: look.sunDir, mobile }); env = pmrem.fromEquirectangular(back).texture; }
     else {
       // a photo of a real garden, all the way round. Its own sun was taken out of the picture, because only `sun` can cast shadows
       back = look.sky === 'evening' ? eveningSky(assets.sky, new THREE.Vector3(...look.sunDir).normalize(), mobile) : assets.sky;
@@ -63,7 +66,7 @@ export function createWorld(renderer, assets, mobile = false) {
     clear();
     const track = trackFor(i), place = track.map.place, air = airOf(place);
     look = PLACES[place];
-    Object.assign(world, { map: i, track, sunDir, startLights: [], bobbers: [], scatterMeshes: [], ticks: [], grass: null, water: null, setGate: null, setCrowd: null, drawCrowd: null, onQuality: null });
+    Object.assign(world, { map: i, track, sunDir, startLights: [], bobbers: [], scatterMeshes: [], ticks: [], grass: null, water: null, setGate: null, setCrowd: null, drawCrowd: null, setTraffic: null, drawTraffic: null, onQuality: null });
     sunDir.set(...look.sunDir).normalize();
     _r.crossVectors(new THREE.Vector3(0, 1, 0), sunDir).normalize(); _u.crossVectors(sunDir, _r).normalize();
     sun.color.set(look.sunLight.color); sun.intensity = look.sunLight.intensity;

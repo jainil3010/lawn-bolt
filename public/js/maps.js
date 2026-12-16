@@ -4,6 +4,7 @@
 import { buildTrack } from './trackcore.js';
 import { Floor } from './floor.js';
 import { MALL, MALL_ROUTE } from './mallplan.js';
+import { MUMBAI, MUMBAI_ROUTE, AHMEDABAD, AHMEDABAD_ROUTE } from './cityplan.js';
 
 const COMMON = {
   // Scale: the cars are RC size, and 1 unit is about 10 cm (a car is ~4 units long).
@@ -111,6 +112,23 @@ export const MAPS = [
     cfg: {
       ...COMMON, points: MALL_ROUTE, ramps: [], dirt: [], floor: MALL, crowd: { seed: 7, walkers: 96 },
       crateLats: [-9, -3, 3, 9], crateRows: [60, 250, 430, 600, 790, 985, 1150, 1330, 1500, 1690, 1880, 2080],
+    },
+  },
+  {
+    // Streets: open floors too, with real-size traffic (traffic.js). The plans are in cityplan.js.
+    id: 'mumbai', name: 'Mumbai Streets', blurb: 'Real traffic, and you are 40 cm long. Along the sea, through the market, past the station and over the cricket ground. Buses are high enough to drive under.', place: 'mumbai',
+    ground: { road: 'concrete', loose: 'grass', off: 'grass' }, air: 'city',
+    cfg: {
+      ...COMMON, samples: 1400, points: MUMBAI_ROUTE, ramps: [], dirt: [], floor: MUMBAI, crowd: { seed: 11, walkers: 92 },
+      crateLats: [-5.4, -1.8, 1.8, 5.4], crateRows: [90, 230, 380, 540, 930, 1060, 1190, 1600, 1800, 2085, 2370, 2510, 2650, 2860],
+    },
+  },
+  {
+    id: 'ahmedabad', name: 'Ahmedabad Streets', blurb: 'The old city on a kite day. Dodge the autos, shoot through the stone gate and find your way down the lanes between the houses.', place: 'ahmedabad',
+    ground: { road: 'concrete', loose: 'dirt', off: 'dirt' }, air: 'bazaar',
+    cfg: {
+      ...COMMON, samples: 1400, points: AHMEDABAD_ROUTE, ramps: [], dirt: [], floor: AHMEDABAD, crowd: { seed: 23, walkers: 100 },
+      crateLats: [-5.4, -1.8, 1.8, 5.4], crateRows: [90, 250, 400, 555, 860, 980, 1100, 1300, 1600, 1760, 2000, 2130, 2330, 2480, 2640],
     },
   },
 ];

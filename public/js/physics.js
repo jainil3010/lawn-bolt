@@ -3,7 +3,7 @@
 import { nearest, trackPoint, groundAt, rampAt, isDirt, roadY, gapAt, toGap, kindAt, safeSpot } from './trackcore.js';
 import { CARS } from './cars.js';
 import { Chassis } from './tyres.js';
-import { SURFACES } from './floor.js';
+import { SURFACES, LOOSE } from './floor.js';
 import { PERSON } from './crowd.js';
 
 // The same for every car. What makes the cars different is in cars.js.
@@ -27,6 +27,7 @@ export class CarSim {
   constructor(track, spec = CARS[0].spec, real = false) {
     this.track = track; this.spec = spec; this.real = real && spec.chassis ? new Chassis(spec) : null;
     this.crowd = null;                         // the people walking about, if there are any (crowd.js)
+    this.traffic = null;                       // real cars and buses, on the street maps (traffic.js)
     this.hold = 1; this.slick = 0;             // how well the floor grips, and how much it slows you (open floors, see floor.js)
     this.reset(0, 0, 0);
   }
@@ -52,7 +53,8 @@ export class CarSim {
     this.lastFrac = ((nr.s / this.track.n) % 1 + 1) % 1;
     this.prog = frac;                           // laps completed (float); <0 before the line
     this.wrongWay = 0; this.wrongOn = false; this.wrongLeft = PHYS.wrongWaySecs; this.respawns = 0;
-    this.hold = 1; this.slick = 0; this.rug = false; this.ouch = 0; this.gateN = 0;      // ouch: bumped into somebody. gateN: gates gone through, counted up
+    this.hold = 1; this.slick = 0; this.rug = false; this.ouch = 0; this.gateN = 0; this.crash = 0; this.pinT = 0;      // crash: hit by, or driven into, a real vehicle. pinT: squeezed between one and a wall
+    // ouch: bumped into somebody. gateN: gates gone through, counted up
     if (this.track.floor) { this.gate = 0; this.lapN = -1; this.lat = 0; this.best = null; this.y = this.py = this.track.floor.height(x, z); this.place(); }
   }
 
@@ -104,7 +106,7 @@ export class CarSim {
   // Swap: take over another car's place. at: [x, z, h, speed, progress, y], as the server last heard it.
   warp([x, z, h, v, prog, y]) {
     if (this.track.floor) {
-      const was = [this.respawns, this.ouch, this.gateN, this.pushes]; this.reset(x, z, h); [this.respawns, this.ouch, this.gateN, this.pushes] = was;
+      const was = [this.respawns, this.ouch, this.gateN, this.pushes, this.crash]; this.reset(x, z, h); [this.respawns, this.ouch, this.gateN, this.pushes, this.crash] = was;
       this.gate = this.track.floor.nextGate(prog); this.lapN = Math.floor(prog); this.y = this.py = y; this.vx = Math.sin(h) * v; this.vz = Math.cos(h) * v; this.vf = v; this.softT = 0.8; this.place(); return;
     }
     const T = this.track, nr = nearest(T, x, z, (((prog % 1) + 1) % 1) * T.n, 30);
@@ -118,7 +120,7 @@ export class CarSim {
   // Put the car back on the track, facing the right way. Close to a jump it goes back far enough for a run-up.
   recover() {
     if (this.track.floor) {
-      const F = this.track.floor, [x, z] = F.free(this.x, this.z); this.x = this.px = x; this.z = this.pz = z; this.h = this.ph = F.way(this.gate, x, z); this.y = this.py = F.height(x, z); this.best = null;
+      const F = this.track.floor, J = this.traffic, [x, z] = F.free(this.x, this.z, 4, J && ((a, b) => J.free(a, b))); this.x = this.px = x; this.z = this.pz = z; this.h = this.ph = F.way(this.gate, x, z); this.y = this.py = F.height(x, z); this.best = null;
       if (this.real) this.real.reset();
       this.vx = this.vz = this.vy = this.vf = this.vl = this.pitch = this.roll = 0; this.flipT = this.spinT = this.wetT = this.boostT = this.slipT = this.rocketT = 0; this.air = false; this.softT = 0.8;
       this.wrongWay = 0; this.wrongOn = false; this.wrongLeft = PHYS.wrongWaySecs; this.place(); return;
@@ -334,6 +336,19 @@ export class CarSim {
   // ---------- open floors (floor.js): no edges, only walls, furniture, people and gates ----------
   roam(dt, helpless) {
     const F = this.track.floor, S = this.spec;
+    // --- real traffic: it does not stop for a toy. The knock is worked out from how fast the two meet, and a car that is
+    // hit by the front of something is thrown clear to the side
+    let squeezed = null;
+    if (this.traffic && this.ghostT <= 0 && this.softT <= 0) for (let n = 0; n < 2; n++) {
+      let hit = false;
+      for (const e of [1.15, -1.15]) {
+        const ox = Math.sin(this.h) * e, oz = Math.cos(this.h) * e, t = this.traffic.hit(this.x + ox, this.z + oz, 1.15, this.y); if (!t) continue;
+        const c = t.car, meet = -((this.vx - c.vx) * t.nx + (this.vz - c.vz) * t.nz); hit = true; squeezed = c; this.x += t.nx * t.deep; this.z += t.nz * t.deep;
+        this.vx -= c.vx; this.vz -= c.vz; this.push(t.nx, t.nz, ox, oz, S.flipAt); this.vx += c.vx; this.vz += c.vz;
+        if (meet > 4) { this.crash++; this.who = c; if (Math.abs(t.front) > 0.6 && c.v > 3) { const side = (this.x - c.x) * c.cos - (this.z - c.z) * c.sin >= 0 ? 1 : -1, k = side * (8 + c.v * 0.4); this.vx += c.cos * k; this.vz -= c.sin * k; if (!this.air && !t.car.T.under) { this.vy = 5; this.air = true; this.airT = 0; } } }
+      }
+      if (!hit) break;
+    }
     // --- walls and furniture, tested at the nose and at the tail
     for (let n = 0; n < 3; n++) {
       let hit = false;
@@ -344,6 +359,8 @@ export class CarSim {
       }
       if (!hit) break;
     }
+    // squeezed between a wall and something that keeps coming: after a moment it passes over you
+    if (squeezed) { const t = this.traffic.hit(this.x, this.z, 0.9, this.y); this.pinT = t && t.deep > 0.35 ? this.pinT + dt : Math.max(0, this.pinT - dt); if (this.pinT > 0.2) { this.pinT = 0; this.softT = 1.1; } } else this.pinT = Math.max(0, this.pinT - dt);
     // --- people: they step aside, and if you do touch one it is the car that comes off worse
     if (this.crowd && this.ghostT <= 0 && this.softT <= 0 && this.y < PERSON.tall) for (const p of this.crowd.people) {
       if (Math.abs(p.x - this.x) > 5 || Math.abs(p.z - this.z) > 5) continue;
@@ -381,9 +398,9 @@ export class CarSim {
       if (this.flipT <= 0) { this.flipT = 0; this.roll = 0; this.pitch = 0; this.h = F.way(this.gate, this.x, this.z); this.vx *= 0.3; this.vz *= 0.3; }
     }
     // --- what is under the wheels
-    const q = this.air ? null : F.zone(this.x, this.z), on = SURFACES[q ? q.kind : 'tile'];
-    this.hold = on.hold; this.slick = on.slick; this.rug = !!q && q.kind === 'carpet'; this.offroad = this.dirt = this.planks = false;
-    if (q && q.kind === 'belt' && !helpless && this.vx * Math.sin(q.h) + this.vz * Math.cos(q.h) > 2) { if (this.boostT <= 0) this.pushes++; this.boostT = Math.max(this.boostT, 0.55); }
+    const q = this.air ? null : F.zone(this.x, this.z), on = SURFACES[q ? q.kind : F.base];
+    this.hold = on.hold; this.slick = on.slick; this.rug = !!q && !!LOOSE[q.kind]; this.offroad = this.dirt = this.planks = false;
+    if (q && (q.kind === 'belt' || q.kind === 'boost') && !helpless && this.vx * Math.sin(q.h) + this.vz * Math.cos(q.h) > 2) { if (this.boostT <= 0) this.pushes++; this.boostT = Math.max(this.boostT, 0.55); }
     this.vf = this.vx * Math.sin(this.h) + this.vz * Math.cos(this.h); this.vl = this.vx * Math.cos(this.h) - this.vz * Math.sin(this.h);
     this.passGates(); this.place();
 
@@ -434,6 +451,8 @@ export class CarSim {
     this.flyV += Math.max(-110 * dt, Math.min(90 * dt, want - this.flyV));
     this.rocketT -= dt;
     if (this.rocketT <= 0 && T.gaps.length && (gapAt(T, this.idx) || toGap(T, this.idx) < 34 || toGap(T, this.idx) > T.length - 30)) this.rocketT = dt / 2;
+    // over a street: stay up until there is a place to come down between the traffic
+    if (F && this.traffic && this.rocketT < 1.15 && this.rocketT > 1.15 - dt * 1.5 && (this.heldT = this.heldT || 0) < 3) { const go = this.flyV / sp; let clear = true; for (const t of [0.45, 0.8, 1.15, 1.6]) { const p = trackPoint(T, this.idx + go * t, this.lat); if (this.traffic.room(p.x, p.z, 9, t) < 8) clear = false; } if (!clear) { this.rocketT = 1.15; this.heldT += dt; } else this.heldT = 0; }
     this.steer += (steer - this.steer) * Math.min(1, 8 * dt);
     this.lat += (-this.lat * 1.6 + this.steer * 9) * dt; this.lat = Math.max(-5.5, Math.min(5.5, this.lat));
     this.idx = (this.idx + this.flyV * dt / sp) % T.n;
@@ -442,7 +461,7 @@ export class CarSim {
     const ease = Math.exp(-7 * dt); this.offX *= ease; this.offZ *= ease; this.x = p.x + this.offX; this.z = p.z + this.offZ;
     this.h += wrap(Math.atan2(q.x - p.x, q.z - p.z) - this.h) * Math.min(1, 9 * dt);
     const floor = gapAt(T, this.idx) ? roadY(T, this.idx) : groundAt(T, this.idx, this.lat);
-    this.y += (Math.max(roadY(T, this.idx), roadY(T, this.idx + 12 / sp)) + (F ? (this.rocketT > 1.1 ? PHYS.rocketHigh : 0.8) : PHYS.rocketHeight) - this.y) * Math.min(1, 5 * dt); this.y = Math.max(this.y, floor + (this.rocketT < PHYS.rocketSecs - 0.4 ? 0.8 : 0.1));
+    this.y += (Math.max(roadY(T, this.idx), roadY(T, this.idx + 12 / sp)) + (F ? (this.rocketT > 1.1 ? F.plan.rocketHigh || PHYS.rocketHigh : 0.8) : PHYS.rocketHeight) - this.y) * Math.min(1, 5 * dt); this.y = Math.max(this.y, floor + (this.rocketT < PHYS.rocketSecs - 0.4 ? 0.8 : 0.1));
     this.vx = Math.sin(this.h) * this.flyV; this.vz = Math.cos(this.h) * this.flyV; this.vf = this.flyV; this.vl = this.vy = 0;
     this.pitch += (-0.08 - this.pitch) * Math.min(1, 6 * dt); this.roll += ((ending ? 0 : -this.steer * 0.4) - this.roll) * Math.min(1, 8 * dt);
     this.air = true; this.airT = 0.5; this.offroad = this.sliding = false; this.dirt = false; this.planks = kindAt(T, this.idx) === 1; this.wheelspin = 0;

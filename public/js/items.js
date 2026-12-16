@@ -194,7 +194,7 @@ function flyDrone(track, e, dt, cars) {
     const dx = c.x - e.x, dz = c.z - e.z, r = Math.hypot(dx, dz), go = RULES.droneSpeed * dt;
     if (r < 80 || e.direct) { e.direct = true; const k = Math.min(1, go / (r || 1)); e.x += dx * k; e.z += dz * k; if (r > 1) e.h = Math.atan2(dx, dz); e.hover = r < 6 ? e.hover + dt : 0; if (r > 190) { e.direct = false; e.s = nearest(track, e.x, e.z).s; } }
     else { const d = ahead(track, e.s, c.s ?? 0); if (Math.abs(d) < 12) e.direct = true; e.s = wrapS(track, e.s + Math.sign(d || 1) * go / track.spacing); const p = trackPoint(track, e.s, 0); e.x = p.x; e.z = p.z; e.h = p.h + (d < 0 ? Math.PI : 0); }
-    e.y += ((e.hover > 0 ? 5 : r < 30 ? 7 : 22) - e.y) * Math.min(1, 5 * dt); return e.age < RULES.droneMs && e.hover < RULES.droneHover + 0.8;
+    e.y += ((e.hover > 0 ? 5 : r < 30 && e.hover + r < 14 ? 7 : track.floor.plan.rocketHigh || 22) - e.y) * Math.min(1, 5 * dt); return e.age < RULES.droneMs && e.hover < RULES.droneHover + 0.8;
   }
   const n = nearest(track, c.x, c.z, c.s ?? -1, 30), d = ahead(track, e.s, n.s), go = RULES.droneSpeed * dt;
   if (Math.abs(d) <= Math.max(3, go)) { e.s = n.s; e.hover += dt; } else { e.s = wrapS(track, e.s + Math.sign(d) * go / track.spacing); e.hover = 0; }

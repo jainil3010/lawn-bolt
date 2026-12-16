@@ -154,3 +154,20 @@ export function marble(color = 0xe9e1d2, vein = 0xa8967c, seam = 0.35) {
     o.h = j * 0.5; set(o, A, (0.93 + id * 0.07 + (cloud - 0.5) * 0.14) * (1 - seam + seam * j)); mix(o, V, line * 0.5 + sm(0.6, 0.85, cloud) * 0.16); o.s = 0.16 + cloud * 0.1 + (1 - j) * 0.5;
   });
 }
+// town road: tar with small stones in it, worn pale by tyres, patched and cracked
+export function asphalt(color = 0x66645f) {
+  const A = hex(color), dark = hex(0x2e2d2c), dust = hex(0x9a8a70);
+  return build(1024, 1024, 2.4, (u, v, o) => {
+    const f = noise(u, v, 512, 512, 3), g = noise(u, v, 256, 256, 9), big = fbm(u, v, 3, 3, 4, 5), mid = fbm(u, v, 18, 18, 3, 21), w = fbm(u, v, 5, 5, 5, 33), crack = Math.max(0, 1 - Math.abs(w - 0.5) * 90) * sm(0.5, 0.66, fbm(u, v, 4, 4, 3, 44));
+    const patch = sm(0.64, 0.655, fbm(u, v, 3, 4, 2, 71));
+    o.h = f * 0.35 + g * 0.3 - crack * 0.9 + patch * 0.15; set(o, A, 0.74 + big * 0.36 + (f - 0.5) * 0.34 + (g - 0.5) * 0.16); mix(o, dark, crack * 0.75 + patch * 0.3 + sm(0.68, 0.85, mid) * 0.18); mix(o, dust, sm(0.5, 0.8, big) * 0.26); o.s = 0.86 - patch * 0.12 + g * 0.1;
+  });
+}
+// footpath of interlocking cement blocks in two colours (8 x 16 blocks on a tile)
+export function pathBlocks(a = 0xb4563c, b = 0xc9b892) {
+  const A = hex(a), B = hex(b), dirt = hex(0x5a4c3c);
+  return build(1024, 1024, 3.6, (u, v, o) => {
+    const wob = Math.sin(v * 16 * Math.PI * 2) * 0.045, y = v * 16, r = Math.floor(y), x = u * 8 + (r % 2) * 0.5 + wob, c = Math.floor(x), e = Math.min((x - c) * 2, (1 - x + c) * 2, y - r, 1 - y + r), j = sm(0.03, 0.13, e), id = hash(((c % 8) + 8) % 8, r, 6), f = noise(u, v, 256, 256, 3), big = fbm(u, v, 3, 3, 4, 17);
+    const C = (c + (r >> 1)) % 4 === 0 ? B : A; o.h = j * 0.7 + f * 0.25 + id * 0.12; set(o, C, (0.74 + id * 0.22 + (f - 0.5) * 0.2)); mix(o, dirt, (1 - j) * 0.7 + sm(0.45, 0.8, big) * 0.4); o.s = 0.9;
+  });
+}

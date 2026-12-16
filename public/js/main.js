@@ -10,6 +10,7 @@ import { nearest, gridSlot, autopilot, trackPoint, isDirt, roadY, gapAt, kindAt 
 import { CarSim } from './physics.js';
 import { floorpilot } from './floor.js';
 import { Crowd } from './crowd.js';
+import { Traffic } from './traffic.js';
 import { CARS, MAX_TOP, carAt, clampCar } from './cars.js';
 import { MAPS, clampMap, trackFor } from './maps.js';
 import { ITEMS, SELF, RULES, ahead, lapSpot, cratePositions, crateAt, touches } from './items.js';
@@ -26,6 +27,7 @@ import { CAR_COLORS } from './theme.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
+const GROUND = { path: 'rgba(214,202,180,0.95)', grass: '#86a366', dirt: '#b99a72' };
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
@@ -137,8 +139,11 @@ window.addEventListener('orientationchange', () => setTimeout(resize, 200));
 
 // ---------- the people in the mall ----------
 // They walk by the race clock, so everybody sees the same ones in the same places
-let crowd = null;
-function fillMall() { crowd = track.floor ? new Crowd(track) : null; if (crowd) world.setCrowd(crowd); }
+let crowd = null, traffic = null;
+function fillMall() {
+  crowd = track.floor ? new Crowd(track) : null; if (crowd) world.setCrowd(crowd);
+  traffic = track.floor && track.floor.plan.lanes ? new Traffic(track.floor.plan) : null; if (traffic) world.setTraffic(traffic); audio.setTraffic(traffic);
+}
 fillMall();
 
 // ---------- game state ----------
@@ -152,7 +157,7 @@ const G = {
   real: (params.get('real') ?? store.get('lb_real', '1')) !== '0',      // four real tyres, or the easy handling
   myPlace: 1, car: pick('car', clampCar), map: world.map, building: false,
 };
-const newSim = () => { const s = new CarSim(track, carAt(G.car).spec, G.real); s.crowd = crowd; return s; };
+const newSim = () => { const s = new CarSim(track, carAt(G.car).spec, G.real); s.crowd = crowd; s.traffic = traffic; return s; };
 const me = { sim: newSim(), car: createCar(G.car, CAR_COLORS[G.color].hex), inRace: false, braking: false, throttle: 0, simT: 1, sentT: 0, item: null, uses: 0, itemAt: 0, askedAt: 0, shieldUntil: 0, immuneUntil: 0, hitAsk: new Map(), shake: 0 };
 scene.add(me.car.group);
 const onPole = () => { const g0 = gridSlot(track, 0); me.sim.reset(g0.x, g0.z, g0.h); };
@@ -526,7 +531,7 @@ function enterSpectate() {
 
 function startCountdown(m) {
   if (m.map !== world.map) { useMap(m.map); buildMap(); }       // no time for the notice: the lights are about to go
-  G.laps = m.laps; G.results = []; G.resultsDone = false; G.countdownEnd = G.peopleAt = performance.now() + m.ms; G.ouch = 0;
+  G.laps = m.laps; G.results = []; G.resultsDone = false; G.countdownEnd = G.peopleAt = performance.now() + m.ms; G.ouch = G.crash = 0;
   G.lapsDone = 0; G.bestLap = null; G.finishTime = null; G.countShown = null;
   resetItems();
   const slot = m.grid.indexOf(G.myId);
@@ -720,7 +725,7 @@ function chaseCamera(p, dt, time) {
   const sx = Math.sin(cam.heading), cz = Math.cos(cam.heading);
   // indoors: never inside a wall. Come closer at once, go back slowly
   let up = 0;
-  if (track.floor) { const far = dist + 1.2, f = track.floor.ray(p.x, p.z, p.x - sx * far, p.z - cz * far, 0.7, height - 1) * far - 1.2; cam.room = Math.min(dist, Math.max(2.2, f), (cam.room ?? dist) + dt * 9); up = (dist - cam.room) * 0.22; dist = cam.room; }
+  if (track.floor) { const far = dist + 1.2, bx = p.x - sx * far, bz = p.z - cz * far, f = Math.min(track.floor.ray(p.x, p.z, bx, bz, 0.7, height - 1), traffic ? traffic.ray(p.x, p.z, bx, bz, 0.5, height) : 1) * far - 1.2; cam.room = Math.min(dist, Math.max(2.2, f), (cam.room ?? dist) + dt * 9); up = (dist - cam.room) * 0.22; dist = cam.room; }
   camera.position.set(p.x - sx * dist, height + up, p.z - cz * dist);
   // a little shake at speed and on the grass
   me.shake = Math.max(0, me.shake - dt * 2.2);
@@ -759,8 +764,9 @@ const mm = $('minimap'), mctx = mm.getContext('2d');
 let mmT = null;
 // the plan of an open floor: what is built on is dark
 function drawPlan(g, f, floor) {
-  const X = floor.X, Z = floor.Z; g.fillStyle = 'rgba(222,208,184,0.92)'; g.fillRect(f.x(-X), f.z(-Z), X * 2 * f.s, Z * 2 * f.s); g.fillStyle = '#b98a94'; for (const q of floor.zones) if (q.kind === 'carpet' && q.w) g.fillRect(f.x(q.x - q.w / 2), f.z(q.z - q.d / 2), q.w * f.s, q.d * f.s);
-  g.fillStyle = '#4a3b4f'; for (const q of floor.solids) { if (q.r > 8) { g.beginPath(); g.arc(f.x(q.x), f.z(q.z), q.r * f.s, 0, 7); g.fill(); } else if (q.w && q.kind !== 'outer' && q.kind !== 'leg') g.fillRect(f.x(q.x - q.w / 2), f.z(q.z - q.d / 2), Math.max(1, q.w * f.s), Math.max(1, q.d * f.s)); }
+  const X = floor.X, Z = floor.Z, street = !!floor.plan.lanes; g.fillStyle = street ? 'rgba(150,146,140,0.94)' : 'rgba(222,208,184,0.92)'; g.fillRect(f.x(-X), f.z(-Z), X * 2 * f.s, Z * 2 * f.s);
+  if (street) for (const q of [...floor.zones].reverse()) if (GROUND[q.kind]) { g.fillStyle = GROUND[q.kind]; g.fillRect(f.x(q.x - q.w / 2), f.z(q.z - q.d / 2), q.w * f.s, q.d * f.s); } g.fillStyle = '#b98a94'; for (const q of floor.zones) if (q.kind === 'carpet' && q.w) g.fillRect(f.x(q.x - q.w / 2), f.z(q.z - q.d / 2), q.w * f.s, q.d * f.s);
+  g.fillStyle = '#4a3b4f'; for (const q of floor.solids) { if (q.r > 8) { g.beginPath(); g.arc(f.x(q.x), f.z(q.z), q.r * f.s, 0, 7); g.fill(); } else if (street && (q.kind === 'parapet' || q.turn)) { g.save(); g.translate(f.x(q.x), f.z(q.z)); g.rotate(-(q.turn || 0)); g.fillStyle = '#2f7fa0'; g.fillRect(-q.w / 2 * f.s, 0, q.w * f.s, 400 * f.s); g.restore(); g.fillStyle = '#4a3b4f'; } else if (q.w && q.kind !== 'outer' && q.kind !== 'leg') g.fillRect(f.x(q.x - q.w / 2), f.z(q.z - q.d / 2), Math.max(1, q.w * f.s), Math.max(1, q.d * f.s)); }
 }
 // the lap as a drawing that fits a w x h box
 function fitTrack(t, w, h, pad) {
@@ -793,6 +799,7 @@ function drawMinimap() {
   mctx.strokeStyle = 'rgba(255,247,234,0.92)'; mctx.lineWidth = 6; mctx.stroke(path);
   mctx.fillStyle = '#1b1230'; mctx.fillRect(track.px[0] * s + ox - 2, track.pz[0] * s + oz - 8, 4, 16);
   }
+  if (traffic) { mctx.fillStyle = 'rgba(30,24,40,0.55)'; for (const c of traffic.cars) { mctx.save(); mctx.translate(c.x * s + ox, c.z * s + oz); mctx.rotate(-c.h); mctx.fillRect(-c.T.W / 2 * s, -c.T.L / 2 * s, c.T.W * s, c.T.L * s); mctx.restore(); } }
   const dot = (x, z, col, r) => {
     mctx.beginPath(); mctx.arc(x * s + ox, z * s + oz, r, 0, 6.3); mctx.fillStyle = col; mctx.fill();
     mctx.lineWidth = 2.5; mctx.strokeStyle = '#1b1230'; mctx.stroke();
@@ -840,7 +847,7 @@ function computePlace() {
 // ---------- local driving ----------
 let acc = 0;
 const NO_INPUT = { steer: 0, throttle: 0, brake: 0 }, pilotMem = {};
-const pilot = (sim, skill, lane = 0) => (track.floor ? floorpilot(track, sim, { skill, lane, ai: sim.spec.ai, crowd, mem: pilotMem }) : autopilot(track, sim.idx, sim.x, sim.z, sim.h, sim.vf, skill, lane, sim.spec.ai));
+const pilot = (sim, skill, lane = 0) => (track.floor ? floorpilot(track, sim, { skill, lane, ai: sim.spec.ai, crowd, traffic, mem: pilotMem }) : autopilot(track, sim.idx, sim.x, sim.z, sim.h, sim.vf, skill, lane, sim.spec.ai));
 function stepLocal(now) {
   const sim = me.sim;
   let inp = NO_INPUT;
@@ -854,12 +861,13 @@ function stepLocal(now) {
   const others = [];
   for (const r of remotes.values()) if (r.racing && r.buf.length && !(r.cur.flags & 384)) others.push(r.cur);      // not ghosts and rockets
   const wasAir = sim.air, wasBump = sim.bump + sim.wallHit, wasFlip = sim.flipT, spawns = sim.respawns;
-  const wasWet = sim.wetT > 0, pushes = sim.pushes, ouch = sim.ouch, gates = sim.gateN;
+  const wasWet = sim.wetT > 0, pushes = sim.pushes, ouch = sim.ouch, crash = sim.crash, gates = sim.gateN;
   sim.step(STEP, inp, others);
   if (!wasWet && sim.wetT > 0) { splash(sim.x, sim.z); audio.sfx('splash'); me.shake = 0.6; if (G.state === 'racing') toast('Splash! Hit the jump faster'); }
   if (sim.pushes !== pushes) audio.sfx('boost');
   if (sim.gateN !== gates) { world.setGate(sim.gate); if (sim.gate !== 1) audio.sfx('gate'); }
   if (sim.ouch !== ouch && now - (me.ouchAt || 0) > 700) { me.ouchAt = now; audio.sfx(['hey', 'arre', 'oops'][sim.ouch % 3], sim.who, sim.who.kind === 4 ? 1.35 : 0.94 + Math.random() * 0.12); if ((G.ouch = (G.ouch || 0) + 1) < 3) toast('Mind the people! They are all right, but you lose time'); }
+  if (sim.crash !== crash && now - (me.crashAt || 0) > 900) { me.crashAt = now; me.shake = Math.max(me.shake, 0.5); audio.sfx('bonk'); audio.sfx('horn-' + HORN[sim.who.kind], sim.who, 0.95 + sim.who.seed * 0.1); if ((G.crash = (G.crash || 0) + 1) < 3) toast(sim.who.T.under ? 'Mind the wheels! You fit under buses and trucks, between them' : 'Real traffic does not stop for you. Go round it'); }
   if (sim.respawns !== spawns) { cam.snap = true; if (G.state === 'racing') toast('Back on track'); }
   if (!wasFlip && sim.flipT > 0) audio.sfx('tumble');
   if (wasAir && !sim.air) { audio.land(sim.knock); me.shake = Math.max(me.shake, 0.35); }
@@ -933,6 +941,16 @@ function splash(x, z) {
   itemFx.ring(x, -0.5, z, '#dff2f4', 8, 0.9); itemFx.ring(x, -0.5, z, '#dff2f4', 4.5, 0.6);
   for (let k = 0; k < 46; k++) { const a = Math.random() * 6.283, v = 2 + Math.random() * 6; fx.emit(x + Math.cos(a) * 1.5, 0.4, z + Math.sin(a) * 1.5, Math.cos(a) * v, 5 + Math.random() * 9, Math.sin(a) * v, 0.35 + Math.random() * 0.7, 0.7 + Math.random() * 0.5, 0.86, 0.94, 0.96, 0.55); }
 }
+// somebody behind the wheel sees a toy car in front of them
+const HORN = { taxi: 'car', car: 'car', van: 'car', auto: 'auto', scooter: 'auto', truck: 'bus', bus: 'bus', decker: 'bus' };
+function honk(now) {
+  const s = me.sim; if (s.y > 6) return;
+  for (const c of traffic.cars) {
+    const dx = s.x - c.x, dz = s.z - c.z; if (c.v < 5 || Math.abs(dx) > 90 || Math.abs(dz) > 90 || now < c.honkAt) continue;
+    const f = dx * c.sin + dz * c.cos - c.T.L / 2, side = dx * c.cos - dz * c.sin; if (f < 0 || f > 14 + c.v * 1.1 || Math.abs(side) > c.T.W / 2 + 3) continue;
+    c.honkAt = now + 2200 + c.seed * 2500; audio.sfx('horn-' + HORN[c.kind], c, 0.92 + c.seed * 0.16);
+  }
+}
 const DUST = { dirt: [0.62, 0.46, 0.3], sawdust: [0.82, 0.66, 0.42], grass: [0.5, 0.55, 0.3], carpet: null };
 let last = performance.now(), fpsT = 0, fpsN = 0, fpsHold = 5;
 const focus = new THREE.Vector3(), look = new THREE.Vector3(), heard = [];
@@ -960,6 +978,7 @@ function frameBody(now) {
   if (s === 'countdown') tickCountdown(now);
 
   // physics at a fixed 60 Hz so every device drives the same
+  if (traffic) { traffic.move((now - G.peopleAt) / 1000); if (me.inRace && !G.muted) honk(now); }
   if (crowd) {
     const cars = [], parked = s === 'menu' || s === 'lobby', at = parked && me.car.group.position;      // people walk round parked cars too
     if (parked) cars.push({ x: at.x, z: at.z, vx: 0, vz: 0, y: 0 }); else if (me.inRace) cars.push({ x: me.sim.x, z: me.sim.z, vx: me.sim.vx, vz: me.sim.vz, y: me.sim.y });
@@ -1058,6 +1077,7 @@ function frameBody(now) {
   else { showcaseCamera(time); focus.set(camera.position.x, 0, camera.position.z); }
 
   if (crowd) { camera.updateMatrixWorld(); world.drawCrowd(crowd, camera); }
+  if (traffic) world.drawTraffic(traffic, camera, dt);
   world.update(dt, time, focus, camera);
   // sound: your own car, the cars around you, and where your ears are
   const lined = s === 'countdown' && me.inRace, sideways = simulate ? sim.vl : 0;
@@ -1107,4 +1127,4 @@ if (params.get('autostart') === '1') {
     else if (G.state !== 'menu' && G.state !== 'lobby') clearInterval(iv);
   }, 300);
 }
-window.__game = { skids, get composer() { return composer; }, scene, THREE, itemFx, useItem, get crates() { return crates; }, get crowd() { return crowd; }, G, me, remotes, get track() { return track; }, setCar, useMap, audio, renderer, world, camera, net, stats, input, setTier: t => { qSetting = t; tier = t; applyTier(); }, get tier() { return tier; } };
+window.__game = { skids, get composer() { return composer; }, scene, THREE, itemFx, useItem, get crates() { return crates; }, get crowd() { return crowd; }, get traffic() { return traffic; }, G, me, remotes, get track() { return track; }, setCar, useMap, audio, renderer, world, camera, net, stats, input, setTier: t => { qSetting = t; tier = t; applyTier(); }, get tier() { return tier; } };

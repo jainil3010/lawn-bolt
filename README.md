@@ -1,6 +1,7 @@
 # Lawn Bolt
 
-RC car racing in the browser, on phones and PCs: four cars, four tracks and a shopping mall. Pick up battery crates,
+RC car racing in the browser, on phones and PCs: four cars, four tracks, a shopping mall and
+the streets of Mumbai and Ahmedabad with real-size traffic. Pick up battery crates,
 get a power-up and use it on the others. Up to 8 cars: friends, computer drivers, or both.
 
 Built with three.js (graphics) and one small Node server using WebSockets (`ws`).
@@ -60,6 +61,8 @@ Choose it under the car, before or between races. Everyone can pick their own.
 | The Workshop | Smooth concrete, indoors, with some sawdust | Razor |
 | Duck Pond | Long, with a bridge, gaps to jump and a high road | Any car |
 | Sabarmati Square | A shopping mall: shiny tiles, carpets, wet patches, people | Any car |
+| Mumbai Streets | Tar, paved footpaths, a grass cricket ground, puddles, traffic | Any car |
+| Ahmedabad Streets | Tar, a paved market, narrow lanes, dirt, traffic | Any car |
 
 ### The mall
 
@@ -72,6 +75,18 @@ gate; how you get there is up to you. Go through the gates in order (1 to the la
 - Power-ups work a little differently here: marbles roll out wider, water balloons leave a wet floor, and Rocket Ride flies over
   everyone's heads.
 - The mall and all its shops are made up.
+
+### The streets
+
+Mumbai Streets and Ahmedabad Streets work like the mall: no set road for you, an arrow, and gates to go through in order. But here
+you are a 40 cm toy among real-size vehicles. Each town is about 110 to 120 metres long with around 80 vehicles driving in lanes.
+
+- Traffic keeps to the left, stops and goes, brakes with its red lights and hoots at you. It does not swerve for you.
+- Being hit throws your car, but it never takes you out of the race. If you are stuck, you are put back where no vehicle is coming.
+- Buses and trucks are high enough to drive under, between the wheels. Cars, autos and scooters are not.
+- Blue arrow strips on the ground push you on; puddles slide; wooden ramps jump.
+- Short cuts count as long as you go through the gates: over the cricket ground, through the market, down the lanes.
+- These are not copies of the real cities. They are small made-up places in their manner, with made-up shops, signs and number plates.
 
 ## Controls
 
@@ -182,6 +197,10 @@ public/js/floor.js      rules for a map without a road: walls, gates, finding th
 public/js/crowd.js      where each person walks (the same on every device) and how they step aside
 public/js/people.js     what the people look like
 public/js/mall.js       what the mall looks like
+public/js/cityplan.js   the plans of both towns: houses, stalls, gates, and the lanes the traffic drives in
+public/js/traffic.js    where each vehicle is at every moment (the same on every device), and what it hits
+public/js/vehicles.js   what the taxis, autos, buses, trucks and scooters look like
+public/js/city.js       what both towns look like (streetkit.js has the houses, shops, stalls and the sky)
 public/js/tyres.js      the four tyres and springs of Real driving
 public/js/physics.js    car handling, jumps, flips and hit effects
 public/js/trackcore.js  turns a track into numbers: ramps, crate rows, the computer drivers' line
@@ -213,7 +232,7 @@ node tools/itemtest.js   checks what every power-up does to a car, on every trac
 node tools/nettest.js    three players on slow connections use the power-ups on each other
 node tools/jumptest.js   checks that every car can clear every gap, and what happens when it does not
 node tools/realtest.js   checks Real driving with every car on every track
-node tools/floortest.js  checks the mall: laps, walls, people, power-ups
+node tools/floortest.js  checks the mall and both towns: laps, walls, people, traffic, power-ups (`MAP=5` for one map)
 node tools/wrongway.js   checks the wrong-way countdown with every car on every track
 node tools/soundtest.js  checks every sound: level, clipping, loops that close cleanly
 node tools/bot.js CODE   joins your room as an extra player that drives but uses no items
@@ -221,7 +240,7 @@ node tools/bot.js CODE   joins your room as an extra player that drives but uses
 
 `?auto=1&autostart=1` on the address makes the browser start a race and drive itself.
 Put `REAL=1` before a test (`REAL=1 node tools/itemtest.js`) to run it with Real driving.
-Add `&map=0` to `4` (4 is the mall) and `&car=0` to `3` to choose the track and the car.
+Add `&map=0` to `6` (4 is the mall, 5 Mumbai, 6 Ahmedabad) and `&car=0` to `3` to choose the track and the car.
 
 ## Good to know
 

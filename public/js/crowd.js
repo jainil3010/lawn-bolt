@@ -16,15 +16,17 @@ export function makePeople(track, seed = 7, walkers = 96) {
   const F = track.floor.prepare(), rnd = random(seed), out = [], S = F.plan.size, grid = Array.from({ length: 8 }, (_, i) => gridSlot(track, i));
   const look = kind => ({ kind, size: kind === 4 ? 0.62 + rnd() * 0.14 : 0.93 + rnd() * 0.12 + (kind === 0 || kind === 2 ? 0.03 : -0.04), shade: rnd(), top: rnd(), low: rnd(), hair: rnd(), bag: kind === 4 ? 0 : rnd() < 0.42 ? (rnd() < 0.3 ? 2 : 1) : 0, phone: kind !== 4 && rnd() < 0.2 });
   const who = () => { const r = rnd(); return look(r < 0.32 ? 0 : r < 0.56 ? 1 : r < 0.7 ? 2 : r < 0.86 ? 3 : 4); };
+  let on = null;                       // the footpath the last spot was on: a walk starts and ends on the same one
   const spot = (room = 9) => {
-    for (;;) { const x = (rnd() * 2 - 1) * (S.x - 10), z = (rnd() * 2 - 1) * (S.z - 10); if (F.clear[Math.round((z + F.Z) / 4) * F.nx + Math.round((x + F.X) / 4)] >= room) return [x, z]; }
+    if (F.plan.walks) for (;;) { const w = F.plan.walks[Math.floor(rnd() * F.plan.walks.length)], x = w.x + (rnd() - 0.5) * w.w, z = w.z + (rnd() - 0.5) * w.d; if (F.room(x, z, 5) >= 3.4) { on = w; return [x, z]; } }
+    for (;;) { const x = (rnd() * 2 - 1) * (S.x - 10), z = (rnd() * 2 - 1) * (S.z - 10); if (F.clear[Math.round((z + F.Z) / F.cell) * F.nx + Math.round((x + F.X) / F.cell)] >= room) return [x, z]; }
   };
   const nearRamp = (a, b) => F.ramps.some(q => { const t = clamp(((q.x - a[0]) * (b[0] - a[0]) + (q.z - a[1]) * (b[1] - a[1])) / ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 || 1), 0, 1); return Math.hypot(a[0] + (b[0] - a[0]) * t - q.x, a[1] + (b[1] - a[1]) * t - q.z) < 15; });
   const sees = (a, b) => F.ray(a[0], a[1], b[0], b[1], 4.2) >= 1 && !nearRamp(a, b);
-  let tries = 0;
+  let tries = 0; const keep = F.plan.start || { x: -192.5, z: 160, w: 95, d: 24 };
   while (out.length < walkers && tries++ < 8000) {
-    const pts = [spot()], n = 2 + Math.floor(rnd() * 3);
-    for (let k = 0; k < 40 && pts.length < n; k++) { const p = spot(), q = pts[pts.length - 1], d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (d > 45 && d < 280 && sees(q, p)) pts.push(p); }
+    const pts = [spot()], mine = on, n = 2 + Math.floor(rnd() * 3), again = () => { if (!mine) return spot(); const x = mine.x + (rnd() - 0.5) * mine.w, z = mine.z + (rnd() - 0.5) * mine.d; return F.room(x, z, 5) >= 3.4 ? [x, z] : null; };
+    for (let k = 0; k < 40 && pts.length < n; k++) { const p = again(); if (!p) continue; const q = pts[pts.length - 1], d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (d > (mine ? Math.min(45, Math.max(mine.w, mine.d) * 0.4) : 45) && d < 280 && sees(q, p)) pts.push(p); }
     if (pts.length < 2 || (pts.length > 2 && !sees(pts[pts.length - 1], pts[0]))) continue;
     const p = who(), legs = [], pace = (p.kind === 4 ? 14 : 10.5) + rnd() * 4.5; let t = 0;
     pts.forEach((a, i) => { const b = pts[(i + 1) % pts.length], len = Math.hypot(b[0] - a[0], b[1] - a[1]), wait = rnd() < 0.45 ? 1.5 + rnd() * 5 : 0; legs.push({ a, b, t0: t, wait, go: len / pace, hx: (b[0] - a[0]) / len, hz: (b[1] - a[1]) / len }); t += wait + len / pace; });
@@ -33,7 +35,7 @@ export function makePeople(track, seed = 7, walkers = 96) {
     let ok = false;
     for (let k = 0; k < 14 && !ok; k++) {
       ok = true;
-      for (let s = -5; s < 4.5 && ok; s += 0.5) { const q = along(p, s); if (grid.some(g => Math.hypot(g.x - q.x, g.z - q.z) < 10) || (q.z > 148 && q.z < 172 && q.x > -240 && q.x < -145)) ok = false; }
+      for (let s = -5; s < 4.5 && ok; s += 0.5) { const q = along(p, s); if (grid.some(g => Math.hypot(g.x - q.x, g.z - q.z) < 10) || (Math.abs(q.x - keep.x) < keep.w / 2 && Math.abs(q.z - keep.z) < keep.d / 2)) ok = false; }
       if (!ok) p.from = rnd() * t;
     }
     if (ok) out.push(p);
@@ -41,7 +43,7 @@ export function makePeople(track, seed = 7, walkers = 96) {
   // friends who stand and talk, away from the middle of the way
   for (let g = 0; g < 9; g++) for (let k = 0; k < 300; k++) {
     const [x, z] = spot(7), n = nearest(track, x, z);
-    if (Math.abs(n.lat) < 17 || out.some(q => q.still && Math.hypot(q.x0 - x, q.z0 - z) < 40) || F.ramps.some(q => Math.hypot(q.x - x, q.z - z) < 24)) continue;
+    if (Math.abs(n.lat) < (F.plan.walks ? 13 : 17) || F.room(x, z, 7) < 6.5 && F.plan.walks || out.some(q => q.still && Math.hypot(q.x0 - x, q.z0 - z) < 40) || F.ramps.some(q => Math.hypot(q.x - x, q.z - z) < 24)) continue;
     const m = rnd() < 0.35 ? 3 : 2, a0 = rnd() * 6.28;
     for (let i = 0; i < m; i++) { const a = a0 + i * 6.283 / m; out.push(Object.assign(who(), { still: true, x0: x + Math.sin(a) * 3.4, z0: z + Math.cos(a) * 3.4, h0: a + Math.PI, bag: 0 })); }
     break;

@@ -1,6 +1,6 @@
 # Lawn Bolt
 
-RC car racing in the browser, on phones and PCs: four cars, four tracks. Pick up battery crates,
+RC car racing in the browser, on phones and PCs: four cars, four tracks and a shopping mall. Pick up battery crates,
 get a power-up and use it on the others. Up to 8 cars: friends, computer drivers, or both.
 
 Built with three.js (graphics) and one small Node server using WebSockets (`ws`).
@@ -43,6 +43,14 @@ Each car has its own power, brakes, grip on each surface and weight. Too much th
 braking puts weight on the front so the car turns in harder, and the heavier car wins a shove.
 All of it is in `public/js/cars.js`.
 
+### Easy or Real driving
+
+Choose it under the car, before or between races. Everyone can pick their own.
+
+- **Easy**: forgiving, as in the first version of the game.
+- **Real**: each of the four tyres has its own grip, and the body sits on springs. The car leans in bends, dives when you
+  brake and can slide out if you go in too fast. Brake before the bend. Hold GAS and BRAKE together to swing the tail out.
+
 ## Tracks
 
 | Track | Surface | Suits |
@@ -50,6 +58,20 @@ All of it is in `public/js/cars.js`.
 | Back Garden | Stone and dirt, one big jump | Any car |
 | Veg Patch | Mostly loose dirt, three jumps, at sunset | Rooster, Boulder |
 | The Workshop | Smooth concrete, indoors, with some sawdust | Razor |
+| Duck Pond | Long, with a bridge, gaps to jump and a high road | Any car |
+| Sabarmati Square | A shopping mall: shiny tiles, carpets, wet patches, people | Any car |
+
+### The mall
+
+One floor, about 90 metres long. There is no road. The arrow at the top of the screen shows the way to the next glowing
+gate; how you get there is up to you. Go through the gates in order (1 to the last one) and over the line to finish a lap.
+
+- About 130 people walk about, stop, sit and carry bags. They step aside when they see you coming; people looking at their
+  phone notice late. Nobody gets hurt: if you do hit someone, it is your car that tips over.
+- Tiles are slippery, carpet grips, and wet patches (yellow signs) slide. Cars fit under the benches.
+- Power-ups work a little differently here: marbles roll out wider, water balloons leave a wet floor, and Rocket Ride flies over
+  everyone's heads.
+- The mall and all its shops are made up.
 
 ## Controls
 
@@ -136,7 +158,8 @@ Settings (top-right) has **Auto / Low / Medium / High**.
   frame rate drops below about 40 fps during a race.
 - **Low**: no real-time shadows, thinner grass, lower resolution - for older phones.
 - **Medium**: shadows, half the grass blades.
-- **High**: sharper shadows, thick grass, darkened creases and contact points (ambient occlusion), glow on lights.
+- **High**: sharper shadows, thick grass, darkened creases and contact points (ambient occlusion), glow on lights,
+  and a floor in the mall that mirrors the shops.
 
 ## Sound
 
@@ -154,6 +177,12 @@ bots.js                 the computer drivers
 public/js/items.js      power-up rules and numbers (durations, ranges, odds) - balance the game here
 public/js/cars.js       the four cars: speed, grip, weight and so on - balance the cars here
 public/js/maps.js       the tracks: shape, jumps, dirt stretches
+public/js/mallplan.js   the mall's floor plan: walls, shops, gates, benches, carpets
+public/js/floor.js      rules for a map without a road: walls, gates, finding the way, the computer drivers
+public/js/crowd.js      where each person walks (the same on every device) and how they step aside
+public/js/people.js     what the people look like
+public/js/mall.js       what the mall looks like
+public/js/tyres.js      the four tyres and springs of Real driving
 public/js/physics.js    car handling, jumps, flips and hit effects
 public/js/trackcore.js  turns a track into numbers: ramps, crate rows, the computer drivers' line
 public/js/trackkit.js   road, kerbs, barriers, start gate, fences and trees, shared by the maps
@@ -183,13 +212,16 @@ node tools/racetest.js 3 0 swap,bomb,rocket   the same with only these items in 
 node tools/itemtest.js   checks what every power-up does to a car, on every track with every car
 node tools/nettest.js    three players on slow connections use the power-ups on each other
 node tools/jumptest.js   checks that every car can clear every gap, and what happens when it does not
+node tools/realtest.js   checks Real driving with every car on every track
+node tools/floortest.js  checks the mall: laps, walls, people, power-ups
 node tools/wrongway.js   checks the wrong-way countdown with every car on every track
 node tools/soundtest.js  checks every sound: level, clipping, loops that close cleanly
 node tools/bot.js CODE   joins your room as an extra player that drives but uses no items
 ```
 
 `?auto=1&autostart=1` on the address makes the browser start a race and drive itself.
-Add `&map=0`, `1` or `2` and `&car=0` to `3` to choose the track and the car.
+Put `REAL=1` before a test (`REAL=1 node tools/itemtest.js`) to run it with Real driving.
+Add `&map=0` to `4` (4 is the mall) and `&car=0` to `3` to choose the track and the car.
 
 ## Good to know
 

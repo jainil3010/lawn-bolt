@@ -28,7 +28,7 @@ export function bodyGeo(kind, fine = true) {
     // shoes: upper, toe and sole
     put(egg(x, 0.62, 0.5, 0.52, 0.46, 1.28, S), SHOE, L); put(loft([[0.02, x, 0.5, 0.5, 1.28], [0.1, x, 0.5, 0.56, 1.36], [0.3, x, 0.5, 0.56, 1.36], [0.34, x, 0.5, 0.5, 1.28]], S), kind === 0 || kind === 4 ? WHITE : DARK, L);
     const full = kind === 2, A = s > 0 ? ARM_L : ARM_R, ax = s * 2.05 * W;
-    put(loft([[13.85, ax * 0.9, 0, 0.42, 0.5], [13.4, ax, 0, 0.68, 0.72], [12.2, ax * 1.06, 0, 0.6, 0.66], ...(full ? [[10.6, ax * 1.1, 0, 0.5, 0.54], [8.5, ax * 1.13, 0.06, 0.44, 0.48], [8.35, ax * 1.13, 0.06, 0.46, 0.5]] : [[11.5, ax * 1.08, 0, 0.6, 0.66], [11.3, ax * 1.08, 0, 0.56, 0.62]])], S), TOP, A);
+    put(loft([[14.0, ax * 0.76, 0, 0.3, 0.42], [13.75, ax * 0.86, 0, 0.5, 0.6], [13.2, ax * 0.95, 0, 0.58, 0.66], [12.2, ax * 1.03, 0, 0.54, 0.61], ...(full ? [[10.6, ax * 1.1, 0, 0.5, 0.54], [8.5, ax * 1.13, 0.06, 0.44, 0.48], [8.35, ax * 1.13, 0.06, 0.46, 0.5]] : [[11.5, ax * 1.07, 0, 0.52, 0.58], [11.3, ax * 1.07, 0, 0.49, 0.55]])], S), TOP, A);
     put(loft([[full ? 8.7 : 11.7, ax * 1.08, 0, 0.44, 0.48], ...(full ? [] : [[10.6, ax * 1.1, 0, 0.4, 0.43]]), [8.4, ax * 1.13, 0.05, 0.29, 0.33]], S), SKIN, A);
     put(egg(ax * 1.13, 7.75, 0.1, 0.24, 0.78, 0.42, S), SKIN, A); if (fine) put(egg(ax * 1.07, 7.95, 0.42, 0.13, 0.42, 0.15, 6), SKIN, A);
     if (kind === 3 || kind === 1) for (const y of [8.6, 8.8]) put(loft([[y, ax * 1.13, 0.05, 0.36, 0.4], [y + 0.12, ax * 1.13, 0.05, 0.36, 0.4]], S), TRIM, A);      // bangles
@@ -40,8 +40,8 @@ export function bodyGeo(kind, fine = true) {
   const skirt = (bottom, wide, deep, slot) => { const r = []; for (let k = 0; k <= (fine ? 8 : 4); k++) { const t = k / (fine ? 8 : 4), y = bottom + (9.4 - bottom) * t; r.push([y, 0, 0, wide + (1.74 * W - wide) * t ** 0.7, deep + (1.16 - deep) * t ** 0.7]); } put(loft(r, S + (fine ? 6 : 2)), slot, CLOTH); put(loft([[bottom - 0.02, 0, 0, wide + 0.04, deep + 0.04], [bottom + 0.55, 0, 0, wide + 0.03, deep + 0.03]], S + (fine ? 6 : 2)), TRIM, CLOTH); };
   if (kind === 1) skirt(6.2, 1.9, 1.35, TOP); if (kind === 2) skirt(4.4, 2.05, 1.5, TOP); if (kind === 3) skirt(0.75, 1.85, 1.65, LOW);
   if (kind === 3) {                                       // the end of the saree, over the left shoulder and down the back
-    const cloth = []; for (const [x, y, z] of [[-1.5, 9.4, 1.05], [-0.4, 10.6, 1.22], [0.7, 12.2, 1.42], [1.5, 13.7, 0.85], [1.7, 14.1, 0], [1.6, 13.4, -1.0], [1.5, 11.5, -1.35], [1.5, 9, -1.5], [1.55, 6.4, -1.75]]) cloth.push([x, y, z]);
-    const pos = [], idx = []; cloth.forEach(([x, y, z], k) => { const back = k > 4; pos.push(x - 0.75, y + (back ? 0 : 0.5), z, x + 0.75, y - (back ? 0 : 0.5), z * (k === 4 ? 1 : 0.98)); if (k) { const a = k * 2 - 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2, a, a + 2, a + 1, a + 1, a + 2, a + 3); } });
+    const cloth = []; for (const [x, y, z] of [[-1.5, 9.4, 1.05], [-0.4, 10.6, 1.36], [0.5, 12.0, 1.74], [1.2, 13.2, 1.42], [1.55, 14.0, 0.6], [1.6, 14.25, 0], [1.6, 13.4, -1.0], [1.5, 11.5, -1.35], [1.5, 9, -1.5], [1.55, 6.4, -1.75]]) cloth.push([x, y, z]);
+    const pos = [], idx = []; cloth.forEach(([x, y, z], k) => { const back = k > 5; pos.push(x - 0.75, y + (back ? 0 : 0.5), z, x + 0.75, y - (back ? 0 : 0.5), z * (k > 4 ? 1 : 0.8)); if (k) { const a = k * 2 - 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2, a, a + 2, a + 1, a + 1, a + 2, a + 3); } });
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); const nn = g.attributes.normal, pp = g.attributes.position; for (let i = 0; i < nn.count; i++) { const l = Math.hypot(pp.getX(i), pp.getZ(i), 0.6); nn.setXYZ(i, pp.getX(i) / l * 0.6, 0.35, pp.getZ(i) / l); } put(g, LOW);
   }
   if (kind === 2 && fine) for (let k = 0; k < 4; k++) put(egg(0, 13.2 - k * 0.6, 1.05 + (k ? 0.08 : 0), 0.08, 0.08, 0.05, 5), TRIM);
@@ -49,10 +49,10 @@ export function bodyGeo(kind, fine = true) {
   const hx = 0.8, hy = 1.1, hz = 0.94, cy = 15.75;
   put(loft([[13.9, 0, -0.05, 0.62, 0.6], [14.4, 0, -0.04, 0.52, 0.54], [15.1, 0, 0, 0.5, 0.56]], S), SKIN); put(egg(0, cy, 0.06, hx, hy, hz, S), SKIN);
   if (fine) {
-    put(egg(0, cy - 0.14, hz + 0.02, 0.13, 0.24, 0.17, 6), SKIN); for (const s of [1, -1]) { put(egg(s * hx, cy - 0.06, 0, 0.1, 0.24, 0.16, 6), SKIN); put(egg(s * 0.3, cy + 0.12, hz - 0.1, 0.12, 0.07, 0.09, 6), DARK); put(egg(s * 0.31, cy + 0.34, hz - 0.12, 0.2, 0.045, 0.08, 6), HAIR); } put(egg(0, cy - 0.5, hz - 0.16, 0.25, 0.05, 0.08, 6), TRIM);
+    put(egg(0, cy - 0.14, hz + 0.02, 0.13, 0.24, 0.17, 6), SKIN); for (const s of [1, -1]) { put(egg(s * hx, cy - 0.06, 0, 0.1, 0.24, 0.16, 6), SKIN); put(egg(s * 0.3, cy + 0.12, hz - 0.1, 0.12, 0.07, 0.09, 6), DARK); put(egg(s * 0.31, cy + 0.34, hz - 0.12, 0.2, 0.045, 0.08, 6), HAIR); } put(egg(0, cy - 0.5, hz - 0.16, 0.23, 0.035, 0.07, 6), DARK);
     if (kind === 3) put(egg(0, cy + 0.42, hz - 0.06, 0.07, 0.07, 0.05, 5), TRIM);
   }
-  const cap = egg(0, cy + 0.2, -0.12, hx + 0.1, hy + 0.08, hz + 0.1, S + 2); { const p = cap.attributes.position; for (let i = 0; i < p.count; i++) { const z = p.getZ(i), front = z > 0.3, floor = front ? cy + 0.5 : z > -0.25 ? cy + 0.02 : cy - (her ? 0.85 : 0.72); if (p.getY(i) < floor) { const k = Math.max(0.55, Math.sqrt(Math.max(0.05, 1 - ((floor - cy) / hy) ** 2))), l = Math.hypot(p.getX(i) / hx, (z - 0.06) / hz) || 1; p.setXYZ(i, p.getX(i) / l * k * 1.07, floor, 0.06 + (z - 0.06) / l * k * 1.07); } } cap.computeVertexNormals(); } put(cap, HAIR);
+  const cap = egg(0, cy + 0.2, -0.12, hx + 0.1, hy + 0.08, hz + 0.1, S + 2); { const p = cap.attributes.position; for (let i = 0; i < p.count; i++) { const z = p.getZ(i), turn = Math.abs(Math.atan2(p.getX(i) / hx, (z + 0.12) / hz)), front = turn < 1.15, floor = front ? cy + 0.52 : turn < 1.75 ? cy + 0.05 : cy - (her ? 0.85 : 0.72); if (p.getY(i) < floor) { const k = Math.max(0.55, Math.sqrt(Math.max(0.05, 1 - ((floor - cy) / hy) ** 2))), l = Math.hypot(p.getX(i) / hx, (z - 0.06) / hz) || 1; p.setXYZ(i, p.getX(i) / l * k * 1.07, floor, 0.06 + (z - 0.06) / l * k * 1.07); } } cap.computeVertexNormals(); } put(cap, HAIR);
   if (kind === 1) put(loft([[12.2, 0, -1.2, 0.62, 0.2], [13.6, 0, -1.12, 0.85, 0.3], [15, 0, -0.72, 0.86, 0.42], [15.9, 0, -0.6, 0.8, 0.5]], S), HAIR); if (kind === 3) put(egg(0, 15.3, -1.05, 0.55, 0.5, 0.42, S), HAIR);
   const g = mergeGeometries(P); g.deleteAttribute('uv'); g.computeBoundingSphere(); return g;
 }
@@ -142,7 +142,7 @@ export class People {
         const p = people[i], w = this.wear[i], dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz); if (dx * fx + dz * fz < -24) continue;
         const go = Math.min(1, Math.hypot(p.vx, p.vz) / 9), amt = p.sit ? 0 : go, q = lods[!this.low && d < 85 ? 0 : 1], k = q === lods[0] ? 0 : 1, j = n[k]++, step = p.walked / (15.5 * p.size) * TAU, hop = p.hop > 0 ? Math.min(1, p.hop * 4) : 0, s = p.size;
         o.position.set(p.x, p.sit ? (5.35 - HIP + 0.75) * s : Math.abs(Math.cos(step)) * 0.16 * amt + (p.hop > 0 ? Math.sin(Math.min(1, p.hop / 0.5) * Math.PI) * 1.1 : 0), p.z); o.rotation.set(0, p.h, 0); o.scale.setScalar(s); o.updateMatrix(); q.mesh.setMatrixAt(j, o.matrix);
-        const a = q.a, arm = p.bag === 2 ? 3 : p.phone && !p.sit ? 1 : p.bag ? 2 : 0; a.pose.setXYZW(j, step, amt, p.sit ? 1 : 0, p.sit ? hop * 0.4 : hop); a.mood.setXYZW(j, arm, cy < 17 * s ? Math.max(0, Math.min(0.94, 1 - (d - 2.4) / 3.4)) : 0, p.hair > 0.5 ? 0.8 : 0.1, 0);
+        const a = q.a, arm = p.bag === 2 ? 3 : p.phone && !p.sit ? 1 : p.bag ? 2 : 0; a.pose.setXYZW(j, step, p.kind === 3 ? amt * 0.45 : amt, p.sit ? 1 : 0, p.sit ? hop * 0.4 : hop); a.mood.setXYZW(j, arm, cy < 17 * s ? Math.max(0, Math.min(0.94, 1 - (d - 2.4) / 3.4)) : 0, p.hair > 0.5 ? 0.8 : 0.1, 0);
         w.top.toArray(a.cTop.array, j * 3); w.low.toArray(a.cLow.array, j * 3); w.skin.toArray(a.cSkin.array, j * 3); w.hair.toArray(a.cHair.array, j * 3);
         if (d < 150 && !p.sit && (p.bag || arm === 1)) {
           const hand = (side, sw, len) => { const A = sw, y = (SHOULDER - Math.cos(A) * len), z = Math.sin(A) * len; o.position.set(side * 2.32, y, z); o.rotation.set(0, Math.PI / 2, 0); o.scale.setScalar(1); o.updateMatrix(); this.m.compose(_p.set(p.x, 0, p.z), _q.setFromAxisAngle(_y, p.h), _s.setScalar(s)).multiply(o.matrix); };

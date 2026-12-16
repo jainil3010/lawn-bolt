@@ -140,6 +140,7 @@ input::placeholder { color: rgba(255, 247, 234, 0.35); }
 #best { font-size: 12px; font-weight: 700; letter-spacing: 0.1em; color: var(--dim); font-variant-numeric: tabular-nums; }
 #minimap { position: absolute; right: calc(14px + var(--sr)); top: calc(62px + var(--st)); width: 150px; height: 150px; }
 body.hall #minimap { width: 236px; height: 118px; border-radius: 10px; }
+body.hall #toast { top: calc(168px + var(--st)); }
 #guide { position: absolute; left: 50%; top: calc(74px + var(--st)); transform: translateX(-50%); text-align: center; }
 #guide div { perspective: 220px; height: 58px; }
 #guide svg { width: 66px; height: 66px; transform: rotateX(52deg); }
@@ -265,6 +266,7 @@ body.touch #hud-speed { bottom: calc(10px + var(--sb)); }
   #time { font-size: 22px; } #best { font-size: 10px; }
   #feed { top: calc(86px + var(--st)); font-size: 11px; }
   #incoming { font-size: 14px; bottom: calc(74px + var(--sb)); }
+  body.hall #toast { top: calc(96px + var(--st)); }
   body.hall #minimap { width: 148px; height: 74px; } #guide { top: calc(50px + var(--st)); display: flex; align-items: center; gap: 4px; } #guide.hidden { display: none; } #guide div { height: 40px; } #guide svg { width: 42px; height: 42px; } #guide b { font-size: 12px; }
   #minimap { width: 92px; height: 92px; top: calc(54px + var(--st)); }
   #speed { font-size: 34px; } #speedbar { width: 130px; height: 5px; margin-top: 3px; }

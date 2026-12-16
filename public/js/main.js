@@ -961,8 +961,9 @@ function frameBody(now) {
 
   // physics at a fixed 60 Hz so every device drives the same
   if (crowd) {
-    const cars = []; if (me.inRace) cars.push({ x: me.sim.x, z: me.sim.z, vx: me.sim.vx, vz: me.sim.vz, y: me.sim.y });
-    for (const r of remotes.values()) if (r.racing && s !== 'lobby') cars.push({ x: r.cur.x, z: r.cur.z, vx: Math.sin(r.cur.h) * r.cur.v, vz: Math.cos(r.cur.h) * r.cur.v, y: r.cur.y });
+    const cars = [], parked = s === 'menu' || s === 'lobby', at = parked && me.car.group.position;      // people walk round parked cars too
+    if (parked) cars.push({ x: at.x, z: at.z, vx: 0, vz: 0, y: 0 }); else if (me.inRace) cars.push({ x: me.sim.x, z: me.sim.z, vx: me.sim.vx, vz: me.sim.vz, y: me.sim.y });
+    for (const r of remotes.values()) if (parked) cars.push({ x: r.car.group.position.x, z: r.car.group.position.z, vx: 0, vz: 0, y: 0 }); else if (r.racing) cars.push({ x: r.cur.x, z: r.cur.z, vx: Math.sin(r.cur.h) * r.cur.v, vz: Math.cos(r.cur.h) * r.cur.v, y: r.cur.y });
     crowd.move((now - G.peopleAt) / 1000, dt, cars);
   }
   const simulate = me.inRace && (G.state === 'racing' || G.state === 'finished' || G.state === 'results');

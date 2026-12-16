@@ -145,3 +145,12 @@ export function leafSpray(kind = 0) {
   for (let i = 0; i < S * S * 4; i += 4) { const al = d[i + 3]; if (al < 8) { out[i] = 78; out[i + 1] = 98; out[i + 2] = 42; } else { out[i] = d[i]; out[i + 1] = d[i + 1]; out[i + 2] = d[i + 2]; } out[i + 3] = al; }
   const t = dataTex(out, S, S, true); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t;
 }
+// polished stone slabs, two by two on one tile of the picture. seam: how dark the joints are
+export function marble(color = 0xe9e1d2, vein = 0xa8967c, seam = 0.35) {
+  const A = hex(color), V = hex(vein);
+  return build(1024, 1024, 2, (u, v, o) => {
+    const x = u * 2, y = v * 2, c = Math.floor(x), r = Math.floor(y), id = hash(c, r, 5), e = Math.min(x - c, 1 - x + c, y - r, 1 - y + r), j = sm(0.0025, 0.006, e);
+    const w = fbm(u, v, 4, 4, 5, 3 + c + r * 2), q = fbm(u, v, 3, 5, 5, 21 + c * 3 + r), line = Math.max(0, 1 - Math.abs(w - 0.5) * 26) * sm(0.4, 0.62, q), cloud = fbm(u, v, 7, 7, 4, 40 + c + r);
+    o.h = j * 0.5; set(o, A, (0.93 + id * 0.07 + (cloud - 0.5) * 0.14) * (1 - seam + seam * j)); mix(o, V, line * 0.5 + sm(0.6, 0.85, cloud) * 0.16); o.s = 0.16 + cloud * 0.1 + (1 - j) * 0.5;
+  });
+}

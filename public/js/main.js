@@ -8,6 +8,8 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { nearest, gridSlot, autopilot, trackPoint, isDirt, roadY, gapAt, kindAt } from './trackcore.js';
 import { CarSim } from './physics.js';
+import { floorpilot } from './floor.js';
+import { Crowd } from './crowd.js';
 import { CARS, MAX_TOP, carAt, clampCar } from './cars.js';
 import { MAPS, clampMap, trackFor } from './maps.js';
 import { ITEMS, SELF, RULES, ahead, lapSpot, cratePositions, crateAt, touches } from './items.js';
@@ -133,18 +135,25 @@ function resize() {
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 200));
 
+// ---------- the people in the mall ----------
+// They walk by the race clock, so everybody sees the same ones in the same places
+let crowd = null;
+function fillMall() { crowd = track.floor ? new Crowd(track) : null; if (crowd) world.setCrowd(crowd); }
+fillMall();
+
 // ---------- game state ----------
 const G = {
   state: 'menu',            // menu | lobby | countdown | racing | finished | results | spectate
   myId: null, room: null, isHost: false, laps: 3, lan: [],
   results: [], resultsDone: false,
-  countdownEnd: 0, countShown: null, goAt: 0, lapStart: 0, skipLap: false, lapsDone: 0, bestLap: null, finishTime: null,
+  countdownEnd: 0, countShown: null, goAt: 0, peopleAt: 0, lapStart: 0, skipLap: false, lapsDone: 0, bestLap: null, finishTime: null,
   auto: params.get('auto') === '1', touch: params.get('touch') === '1' || isMobile,
   color: Math.max(0, Math.min(7, parseInt(store.get('lb_color', String(Math.floor(Math.random() * 8))), 10) || 0)),
   real: (params.get('real') ?? store.get('lb_real', '1')) !== '0',      // four real tyres, or the easy handling
   myPlace: 1, car: pick('car', clampCar), map: world.map, building: false,
 };
-const me = { sim: new CarSim(track, carAt(G.car).spec, G.real), car: createCar(G.car, CAR_COLORS[G.color].hex), inRace: false, braking: false, throttle: 0, simT: 1, sentT: 0, item: null, uses: 0, itemAt: 0, askedAt: 0, shieldUntil: 0, immuneUntil: 0, hitAsk: new Map(), shake: 0 };
+const newSim = () => { const s = new CarSim(track, carAt(G.car).spec, G.real); s.crowd = crowd; return s; };
+const me = { sim: newSim(), car: createCar(G.car, CAR_COLORS[G.color].hex), inRace: false, braking: false, throttle: 0, simT: 1, sentT: 0, item: null, uses: 0, itemAt: 0, askedAt: 0, shieldUntil: 0, immuneUntil: 0, hitAsk: new Map(), shake: 0 };
 scene.add(me.car.group);
 const onPole = () => { const g0 = gridSlot(track, 0); me.sim.reset(g0.x, g0.z, g0.h); };
 onPole();                                // the menu backdrop
@@ -188,7 +197,7 @@ function paintCar() {
 }
 // Easy: the car does what you point it at. Real: four tyres that each grip, slide and spin on their own.
 function setReal(on) {
-  if (on !== G.real) { G.real = on; store.set('lb_real', on ? '1' : '0'); const at = me.sim; me.sim = new CarSim(track, carAt(G.car).spec, on); me.sim.reset(at.x, at.z, at.h); }
+  if (on !== G.real) { G.real = on; store.set('lb_real', on ? '1' : '0'); const at = me.sim; me.sim = newSim(); me.sim.reset(at.x, at.z, at.h); }
   for (const b of document.querySelectorAll('[data-real]')) b.classList.toggle('on', (b.dataset.real === '1') === on);
   for (const p of document.querySelectorAll('.drivehint')) p.textContent = on ? 'Four tyres, real slides. Brake before the bend; hold GAS and BRAKE together to swing the tail out.' : 'Simple and forgiving. Good for a first race.';
 }
@@ -197,7 +206,7 @@ function setCar(i) {
     G.car = i; store.set('lb_car', String(i));
     const old = me.car, at = me.sim; scene.remove(old.group); old.dispose();
     me.car = createCar(i, CAR_COLORS[G.color].hex); scene.add(me.car.group); setBlob(me.car);
-    me.sim = new CarSim(track, carAt(i).spec, G.real); me.sim.reset(at.x, at.z, at.h);
+    me.sim = newSim(); me.sim.reset(at.x, at.z, at.h);
     audio.setCar(carAt(i), true);
     if (G.state === 'lobby') net.send({ t: 'look', car: i });
   }
@@ -209,8 +218,8 @@ paintCar(); setReal(G.real); audio.setCar(carAt(G.car));
 MAPS.forEach((m, i) => {
   const b = document.createElement('button'); b.type = 'button'; b.title = m.blurb;
   const cv = document.createElement('canvas'); cv.width = 132; cv.height = 84;
-  const f = fitTrack(trackFor(i), cv.width, cv.height, 12), g = cv.getContext('2d'); g.lineJoin = 'round';
-  g.strokeStyle = '#fff7ea'; g.lineWidth = 6; g.stroke(f.path); g.fillStyle = '#f7b52c'; g.beginPath(); g.arc(f.x(trackFor(i).px[0]), f.z(trackFor(i).pz[0]), 6, 0, 7); g.fill();
+  const f = fitTrack(trackFor(i), cv.width, cv.height, trackFor(i).floor ? 3 : 12), g = cv.getContext('2d'); g.lineJoin = 'round'; if (trackFor(i).floor) drawPlan(g, f, trackFor(i).floor);
+  g.strokeStyle = '#fff7ea'; g.lineWidth = trackFor(i).floor ? 2 : 6; if (trackFor(i).floor) g.setLineDash([5, 4]); g.stroke(f.path); g.fillStyle = '#f7b52c'; g.beginPath(); g.arc(f.x(trackFor(i).px[0]), f.z(trackFor(i).pz[0]), 6, 0, 7); g.fill();
   const n = document.createElement('b'); n.textContent = m.name;
   b.append(cv, n); b.addEventListener('click', () => { if (G.isHost && i !== G.room.map) { store.set('lb_map', String(i)); net.send({ t: 'map', map: i }); } });
   $('maps').append(b);
@@ -228,7 +237,7 @@ function buildMap() {
   if (G.map === world.map) return;
   track = world.load(G.map); crates = cratePositions(track);
   itemFx.setTrack(track, crates); skids.clear(); buildMinimap(); audio.setMap(track.map);
-  me.sim = new CarSim(track, carAt(G.car).spec, G.real); onPole();
+  fillMall(); me.sim = newSim(); onPole();
   if (G.state === 'lobby') placeLobbyCars();
   const mine = G.map, done = () => { if (mine === G.map) { G.building = false; last = performance.now(); show($('building'), false); } };
   if (useBloom && composer) renderer.setRenderTarget(composer.sceneRT);
@@ -269,6 +278,7 @@ net.on('welcome', m => { G.myId = m.id; G.lan = m.lan || []; });
 net.on('room', m => {
   const first = !G.room;
   G.room = m; G.isHost = m.host === G.myId; G.laps = m.laps;
+  if (m.clock !== null && m.clock !== undefined && first) G.peopleAt = performance.now() - m.clock;      // came in late: the people are already on their way
   syncRemotes(); useMap(m.map);
   if (m.state === 'lobby') { if (G.state !== 'lobby') enterLobby(); else placeLobbyCars(); }
   else if (first) enterSpectate();
@@ -440,7 +450,7 @@ function placeLobbyCars() {
 }
 
 function enterLobby() {
-  G.state = 'lobby'; me.inRace = false; G.results = []; G.resultsDone = false;
+  G.state = 'lobby'; me.inRace = false; G.peopleAt = 0; G.results = []; G.resultsDone = false;
   me.car.group.visible = true;
   resetItems(); placeLobbyCars();
   world.setStartLights(0, 0);
@@ -516,7 +526,7 @@ function enterSpectate() {
 
 function startCountdown(m) {
   if (m.map !== world.map) { useMap(m.map); buildMap(); }       // no time for the notice: the lights are about to go
-  G.laps = m.laps; G.results = []; G.resultsDone = false;
+  G.laps = m.laps; G.results = []; G.resultsDone = false; G.countdownEnd = G.peopleAt = performance.now() + m.ms; G.ouch = 0;
   G.lapsDone = 0; G.bestLap = null; G.finishTime = null; G.countShown = null;
   resetItems();
   const slot = m.grid.indexOf(G.myId);
@@ -528,9 +538,8 @@ function startCountdown(m) {
   if (slot < 0) { enterSpectate(); return; }
   const g = gridSlot(track, slot);
   me.sim.reset(g.x, g.z, g.h);
-  me.inRace = true; me.car.group.visible = true;
+  me.inRace = true; me.car.group.visible = true; G.guideA = undefined; if (world.setGate) world.setGate(me.sim.gate);
   G.state = 'countdown';
-  G.countdownEnd = performance.now() + m.ms;
   cam.snap = true;
   acc = 0;
   updateOverlays();
@@ -647,7 +656,7 @@ function updateOverlays() {
   show($('results'), resultsOpen);
   show($('hud'), racingView && !resultsOpen);
   show($('spectate'), s === 'spectate');
-  for (const id of ['hud-left', 'hud-time', 'hud-speed', 'item']) show($(id), s !== 'spectate');
+  for (const id of ['hud-left', 'hud-time', 'hud-speed', 'item']) show($(id), s !== 'spectate'); show($('guide'), !!track.floor && s !== 'spectate');
   const driving = s === 'countdown' || s === 'racing';
   show($('touch'), G.touch && driving);
   document.body.classList.toggle('touch', G.touch);
@@ -707,9 +716,12 @@ function chaseCamera(p, dt, time) {
   cam.y += (hop - cam.y) * (1 - Math.exp(-7 * dt)); cam.floor += (floor - cam.floor) * (1 - Math.exp(-9 * dt));
   const sn = Math.min(1, Math.abs(p.v) / 40), tall = p.tall || 0;
   const portrait = camera.aspect < 1;
-  const dist = (portrait ? 11 : 8.2) + sn * 1.6 + tall * 1.6, height = cam.floor + Math.max(0, cam.y) * 0.8 + (portrait ? 4.6 : 3.7) + sn * 0.2 + tall;
+  let dist = (portrait ? 11 : 8.2) + sn * 1.6 + tall * 1.6, height = cam.floor + Math.max(0, cam.y) * 0.8 + (portrait ? 4.6 : 3.7) + sn * 0.2 + tall;
   const sx = Math.sin(cam.heading), cz = Math.cos(cam.heading);
-  camera.position.set(p.x - sx * dist, height, p.z - cz * dist);
+  // indoors: never inside a wall. Come closer at once, go back slowly
+  let up = 0;
+  if (track.floor) { const far = dist + 1.2, f = track.floor.ray(p.x, p.z, p.x - sx * far, p.z - cz * far, 0.7, height - 1) * far - 1.2; cam.room = Math.min(dist, Math.max(2.2, f), (cam.room ?? dist) + dt * 9); up = (dist - cam.room) * 0.22; dist = cam.room; }
+  camera.position.set(p.x - sx * dist, height + up, p.z - cz * dist);
   // a little shake at speed and on the grass
   me.shake = Math.max(0, me.shake - dt * 2.2);
   const shake = sn * sn * 0.02 + (p.offroad ? (track.map.ground.off === 'carpet' ? 0.02 : 0.08) * sn : p.dirt ? 0.035 * sn : 0) + me.shake * 0.28;
@@ -745,22 +757,42 @@ function showcaseCamera(time) {
 // ---------- minimap ----------
 const mm = $('minimap'), mctx = mm.getContext('2d');
 let mmT = null;
+// the plan of an open floor: what is built on is dark
+function drawPlan(g, f, floor) {
+  const X = floor.X, Z = floor.Z; g.fillStyle = 'rgba(222,208,184,0.92)'; g.fillRect(f.x(-X), f.z(-Z), X * 2 * f.s, Z * 2 * f.s); g.fillStyle = '#b98a94'; for (const q of floor.zones) if (q.kind === 'carpet' && q.w) g.fillRect(f.x(q.x - q.w / 2), f.z(q.z - q.d / 2), q.w * f.s, q.d * f.s);
+  g.fillStyle = '#4a3b4f'; for (const q of floor.solids) { if (q.r > 8) { g.beginPath(); g.arc(f.x(q.x), f.z(q.z), q.r * f.s, 0, 7); g.fill(); } else if (q.w && q.kind !== 'outer' && q.kind !== 'leg') g.fillRect(f.x(q.x - q.w / 2), f.z(q.z - q.d / 2), Math.max(1, q.w * f.s), Math.max(1, q.d * f.s)); }
+}
 // the lap as a drawing that fits a w x h box
 function fitTrack(t, w, h, pad) {
-  const minX = Math.min(...t.px), maxX = Math.max(...t.px), minZ = Math.min(...t.pz), maxZ = Math.max(...t.pz);
+  const F = t.floor, minX = F ? -F.X : Math.min(...t.px), maxX = F ? F.X : Math.max(...t.px), minZ = F ? -F.Z : Math.min(...t.pz), maxZ = F ? F.Z : Math.max(...t.pz);
   const s = Math.min((w - pad * 2) / (maxX - minX), (h - pad * 2) / (maxZ - minZ)), ox = (w - (maxX - minX) * s) / 2 - minX * s, oz = (h - (maxZ - minZ) * s) / 2 - minZ * s, path = new Path2D();
   for (let i = 0; i < t.n; i += 4) path.lineTo(t.px[i] * s + ox, t.pz[i] * s + oz);
   path.closePath(); return { s, ox, oz, path, x: v => v * s + ox, z: v => v * s + oz };
 }
-function buildMinimap() { mmT = fitTrack(track, mm.width, mm.height, 16); }
+function buildMinimap() {
+  mm.width = track.floor ? 472 : 220; mm.height = track.floor ? 236 : 220;
+  mmT = fitTrack(track, mm.width, mm.height, track.floor ? 4 : 16); document.body.classList.toggle('hall', !!track.floor); show($('guide'), !!track.floor); mmT.plan = null;
+  if (track.floor) { const c = document.createElement('canvas'); c.width = mm.width; c.height = mm.height; drawPlan(c.getContext('2d'), mmT, track.floor); mmT.plan = c; }
+}
+// The arrow on the screen: points along the way to the next gate, a bit ahead of the car
+function drawGuide() {
+  const F = track.floor, k = me.sim.gate; let x = pose.x, z = pose.z; for (let n = 0; n < 9; n++) { const w = F.way(k, x, z, true), nx = x + Math.sin(w) * 5, nz = z + Math.cos(w) * 5; if (F.through(k, x, z, nx, nz)) break; x = nx; z = nz; }
+  const to = Math.hypot(x - pose.x, z - pose.z) > 6 ? Math.atan2(x - pose.x, z - pose.z) : F.gates[k].h; G.guideTo = to;
+  setText('guide-n', k ? `GATE ${k}` : G.lapsDone >= G.laps - 1 && me.sim.gateN ? 'FINISH' : me.sim.gateN ? 'LAP LINE' : 'GO');
+}
 buildMinimap();
 function drawMinimap() {
-  const { s, ox, oz, path } = mmT;
+  const { s, ox, oz, path, plan } = mmT;
   mctx.clearRect(0, 0, mm.width, mm.height);
+  if (plan) {
+    mctx.drawImage(plan, 0, 0); mctx.lineCap = 'round';
+    track.floor.gates.forEach((g, k) => { const on = me.inRace && k === me.sim.gate; mctx.beginPath(); mctx.moveTo((g.x - g.fz * g.half) * s + ox, (g.z + g.fx * g.half) * s + oz); mctx.lineTo((g.x + g.fz * g.half) * s + ox, (g.z - g.fx * g.half) * s + oz); mctx.strokeStyle = on ? '#ff7a1a' : 'rgba(60,44,64,0.45)'; mctx.lineWidth = on ? 6 : 2.5; mctx.stroke(); });
+  } else {
   mctx.lineJoin = 'round';
   mctx.strokeStyle = 'rgba(20,12,40,0.75)'; mctx.lineWidth = 13; mctx.stroke(path);
   mctx.strokeStyle = 'rgba(255,247,234,0.92)'; mctx.lineWidth = 6; mctx.stroke(path);
   mctx.fillStyle = '#1b1230'; mctx.fillRect(track.px[0] * s + ox - 2, track.pz[0] * s + oz - 8, 4, 16);
+  }
   const dot = (x, z, col, r) => {
     mctx.beginPath(); mctx.arc(x * s + ox, z * s + oz, r, 0, 6.3); mctx.fillStyle = col; mctx.fill();
     mctx.lineWidth = 2.5; mctx.strokeStyle = '#1b1230'; mctx.stroke();
@@ -807,24 +839,27 @@ function computePlace() {
 
 // ---------- local driving ----------
 let acc = 0;
-const NO_INPUT = { steer: 0, throttle: 0, brake: 0 };
+const NO_INPUT = { steer: 0, throttle: 0, brake: 0 }, pilotMem = {};
+const pilot = (sim, skill, lane = 0) => (track.floor ? floorpilot(track, sim, { skill, lane, ai: sim.spec.ai, crowd, mem: pilotMem }) : autopilot(track, sim.idx, sim.x, sim.z, sim.h, sim.vf, skill, lane, sim.spec.ai));
 function stepLocal(now) {
   const sim = me.sim;
   let inp = NO_INPUT;
   if (G.state === 'racing') {
-    inp = G.auto ? autopilot(track, sim.idx, sim.x, sim.z, sim.h, sim.vf, 0.8, G.autoLane || 0, sim.spec.ai) : input.get();
+    inp = G.auto ? pilot(sim, 0.8, G.autoLane || 0) : input.get();
   } else if (G.state === 'finished' || (G.state === 'results' && me.inRace)) {
-    inp = autopilot(track, sim.idx, sim.x, sim.z, sim.h, sim.vf, 0.5, 0, sim.spec.ai);      // cool-down lap
+    inp = pilot(sim, 0.5);      // cool-down lap
     if (sim.vf > 16 && !inp.jump) inp.throttle = 0;
   }
   me.braking = inp.brake > 0 && sim.vf > 1; me.throttle = inp.throttle;
   const others = [];
   for (const r of remotes.values()) if (r.racing && r.buf.length && !(r.cur.flags & 384)) others.push(r.cur);      // not ghosts and rockets
   const wasAir = sim.air, wasBump = sim.bump + sim.wallHit, wasFlip = sim.flipT, spawns = sim.respawns;
-  const wasWet = sim.wetT > 0, pushes = sim.pushes;
+  const wasWet = sim.wetT > 0, pushes = sim.pushes, ouch = sim.ouch, gates = sim.gateN;
   sim.step(STEP, inp, others);
   if (!wasWet && sim.wetT > 0) { splash(sim.x, sim.z); audio.sfx('splash'); me.shake = 0.6; if (G.state === 'racing') toast('Splash! Hit the jump faster'); }
   if (sim.pushes !== pushes) audio.sfx('boost');
+  if (sim.gateN !== gates) { world.setGate(sim.gate); if (sim.gate !== 1) audio.sfx('gate'); }
+  if (sim.ouch !== ouch && now - (me.ouchAt || 0) > 700) { me.ouchAt = now; audio.sfx(['hey', 'arre', 'oops'][sim.ouch % 3], sim.who, sim.who.kind === 4 ? 1.35 : 0.94 + Math.random() * 0.12); if ((G.ouch = (G.ouch || 0) + 1) < 3) toast('Mind the people! They are all right, but you lose time'); }
   if (sim.respawns !== spawns) { cam.snap = true; if (G.state === 'racing') toast('Back on track'); }
   if (!wasFlip && sim.flipT > 0) audio.sfx('tumble');
   if (wasAir && !sim.air) { audio.land(sim.knock); me.shake = Math.max(me.shake, 0.35); }
@@ -886,7 +921,8 @@ function updateHud(now, dt) {
     setText('incoming', say); show($('incoming'), !!say); if (say && !calm) audio.sfx('warn');      // a bomb ticks by itself
   }
   mmTick -= dt;
-  if (mmTick <= 0) { mmTick = 0.1; drawMinimap(); }
+  if (mmTick <= 0) { mmTick = 0.1; drawMinimap(); if (track.floor && me.inRace) drawGuide(); }
+  if (track.floor && me.inRace) { const want = cam.heading - (G.guideTo ?? cam.heading); G.guideA = (G.guideA ?? want) + angDiff(want, G.guideA ?? want) * (1 - Math.exp(-9 * dt)); $('guide-arrow').style.transform = `rotateX(52deg) rotate(${(G.guideA * 57.2958).toFixed(1)}deg)`; }
 }
 
 // ---------- main loop ----------
@@ -924,6 +960,11 @@ function frameBody(now) {
   if (s === 'countdown') tickCountdown(now);
 
   // physics at a fixed 60 Hz so every device drives the same
+  if (crowd) {
+    const cars = []; if (me.inRace) cars.push({ x: me.sim.x, z: me.sim.z, vx: me.sim.vx, vz: me.sim.vz, y: me.sim.y });
+    for (const r of remotes.values()) if (r.racing && s !== 'lobby') cars.push({ x: r.cur.x, z: r.cur.z, vx: Math.sin(r.cur.h) * r.cur.v, vz: Math.cos(r.cur.h) * r.cur.v, y: r.cur.y });
+    crowd.move((now - G.peopleAt) / 1000, dt, cars);
+  }
   const simulate = me.inRace && (G.state === 'racing' || G.state === 'finished' || G.state === 'results');
   if (simulate) {
     acc += simDt;
@@ -935,9 +976,9 @@ function frameBody(now) {
   const k = simulate ? acc / STEP : 1;
   pose.x = sim.px + (sim.x - sim.px) * k; pose.z = sim.pz + (sim.z - sim.pz) * k;
   pose.h = sim.ph + angDiff(sim.h, sim.ph) * k;
-  pose.y = sim.py + (sim.y - sim.py) * k; pose.pitch = sim.pitch; pose.roll = sim.roll; pose.flags = simulate ? sim.flags() : 0; pose.dirt = sim.dirt;
+  pose.y = sim.py + (sim.y - sim.py) * k; pose.pitch = sim.pitch; pose.roll = sim.roll; pose.flags = simulate ? sim.flags() : 0; pose.dirt = track.floor ? sim.rug && !sim.air : sim.dirt;
   me.car.shield = now < me.shieldUntil;
-  pose.road = roadY(track, sim.idx); pose.floor = overGap(sim.idx) ? pose.y : pose.road; pose.planks = sim.planks;
+  if (track.floor) pose.road = pose.floor = track.floor.height(pose.x, pose.z); else { pose.road = roadY(track, sim.idx); pose.floor = overGap(sim.idx) ? pose.y : pose.road; } pose.planks = sim.planks;
   pose.v = simulate ? sim.vf : 0; pose.steer = sim.turned; pose.body = sim.real; pose.braking = me.braking; pose.offroad = sim.offroad; pose.spin = simulate ? sim.wheelspin : 0; pose.tall = G.car === 3 ? 1 : 0;
   me.car.setGhost(simulate && sim.ghostT > 0);
   if (me.car.group.visible) updateCar(me.car, pose, dt);
@@ -951,8 +992,9 @@ function frameBody(now) {
     r.car.group.visible = vis && (dCam > 5.4 || s === 'lobby' || !me.inRace) && !(r.racing && r.cur.flags & 128);      // ghosts cannot be seen
     r.car.shield = now < r.shieldUntil;
     if (vis) {
-      const on = r.racing ? nearest(track, r.cur.x, r.cur.z, r.cur.prog * track.n, 30) : null;
+      const on = r.racing && !track.floor ? nearest(track, r.cur.x, r.cur.z, r.cur.prog * track.n, 30) : null;
       r.cur.planks = !!on && kindAt(track, on.s) === 1; r.cur.road = on ? roadY(track, on.s) : 0; r.cur.floor = on && overGap(on.s) ? r.cur.y : r.cur.road; r.cur.offroad = !!on && !kindAt(track, on.s) && Math.abs(on.lat) > track.cfg.halfWidth + track.cfg.kerbWidth + 0.3; r.cur.dirt = !!on && !r.cur.offroad && isDirt(track, on.i); r.cur.tall = r.type === 3 ? 1 : 0;
+      if (track.floor && r.racing) { r.cur.road = r.cur.floor = track.floor.height(r.cur.x, r.cur.z); const q = r.cur.y < 0.5 && track.floor.zone(r.cur.x, r.cur.z); r.cur.dirt = !!q && q.kind === 'carpet'; }
       if (r.racing && (r.cur.flags & 64) && !r.wasWet) { splash(r.cur.x, r.cur.z); audio.sfx('splash', r.cur); } r.wasWet = !!(r.cur.flags & 64);
       updateCar(r.car, r.cur, dt, dCam > (tier === 'low' ? 18 : 42));
       if (r.racing && (!leader || r.cur.prog > leader.cur.prog)) leader = r;
@@ -986,7 +1028,7 @@ function frameBody(now) {
         if (Math.random() < dt * 60) fx.emit(p.x - bs * q, (p.y || 0) + 3 + (Math.random() - 0.5) * 0.4, p.z - bc * q, bs * sp * 0.35, 0.3, bc * sp * 0.35, hot ? 0.5 : 0.8, hot ? 0.22 : 0.55, ...(hot ? [1, 0.5 + Math.random() * 0.3, 0.1, 0.9] : [0.85, 0.85, 0.85, 0.28]));
       }
       if (f & 32 || Math.hypot(p.x - camera.position.x, p.z - camera.position.z) > 70) return;
-      const dusty = ((off && turf) || dirt) && sp > 7, smoky = !dusty && (Math.abs(vl) > 4.5 || f & 16 || p.spin > 0.4) && (sp > 6 || p.spin > 0.4);
+      const dusty = ((off && turf) || (dirt && dust)) && sp > 7, smoky = !dusty && (Math.abs(vl) > 4.5 || f & 16 || p.spin > 0.4) && (sp > 6 || p.spin > 0.4);
       const side = Math.random() < 0.5 ? 1.3 : -1.3, s = Math.sin(p.h), c = Math.cos(p.h);
       const py = p.y || 0, bx = p.x - s * 1.7 + c * side, bz = p.z - c * 1.7 - s * side;
       if (dusty && Math.random() < dt * 34) { const g = off ? turf : dust; fx.emit(bx, py + 0.35, bz, s * sp * 0.15, 1.3, c * sp * 0.15, 0.7, 0.7, ...g, 0.34); }
@@ -995,7 +1037,7 @@ function frameBody(now) {
       if (f & 4 && Math.random() < dt * 26) fx.emit(p.x - s, py + 3.2, p.z - c, (Math.random() - 0.5) * 4, 1, (Math.random() - 0.5) * 4, 0.28, 0.3, 1, 0.3, 0.6, 1);
       if (f & 8 && Math.random() < dt * 26) fx.emit(p.x + (Math.random() - 0.5) * 3, py + 0.4, p.z + (Math.random() - 0.5) * 3, 0, 2, 0, 0.35, 0.4, 0.65, 0.45, 1, 0.8);
     };
-    if (simulate) puff(pose, sim.vl, sim.offroad, sim.dirt);
+    if (simulate) puff(pose, sim.vl, sim.offroad, pose.dirt);
     for (const r of remotes.values()) if (r.racing && r.buf.length && !(r.cur.flags & 128)) puff(r.cur, r.slip || 0, r.cur.offroad, r.cur.dirt);
   }
   // crates, traps and darts move even while you are only watching
@@ -1014,6 +1056,7 @@ function frameBody(now) {
   else if (leader) { chaseCamera(leader.cur, dt, time); focus.set(leader.cur.x, leader.cur.floor || 0, leader.cur.z); }
   else { showcaseCamera(time); focus.set(camera.position.x, 0, camera.position.z); }
 
+  if (crowd) { camera.updateMatrixWorld(); world.drawCrowd(crowd, camera); }
   world.update(dt, time, focus, camera);
   // sound: your own car, the cars around you, and where your ears are
   const lined = s === 'countdown' && me.inRace, sideways = simulate ? sim.vl : 0;
@@ -1023,7 +1066,7 @@ function frameBody(now) {
     heard.push({ id: r.id, kind: carAt(r.type).sound, x: c.x, z: c.z, vx: Math.sin(c.h) * c.v, vz: Math.cos(c.h) * c.v, speed: Math.abs(c.v) / top, throttle: r.gas });
   }
   camera.getWorldDirection(look);
-  audio.frame(dt, { on: simulate || lined, v: pose.v, speed: Math.abs(pose.v) / sim.spec.maxSpeed, throttle: lined ? input.get().throttle : simulate ? me.throttle : 0, free: lined || sim.air, air: sim.air, spin: pose.spin, slide: sideways, surface: sim.offroad ? 'off' : sim.dirt ? 'loose' : 'road', vx: simulate ? sim.vx : 0, vz: simulate ? sim.vz : 0 }, heard, { x: camera.position.x, z: camera.position.z, h: Math.atan2(look.x, look.z) });
+  audio.frame(dt, { on: simulate || lined, v: pose.v, speed: Math.abs(pose.v) / sim.spec.maxSpeed, throttle: lined ? input.get().throttle : simulate ? me.throttle : 0, free: lined || sim.air, air: sim.air, spin: pose.spin, slide: sideways, surface: sim.offroad ? 'off' : pose.dirt ? 'loose' : 'road', vx: simulate ? sim.vx : 0, vz: simulate ? sim.vz : 0 }, heard, { x: camera.position.x, z: camera.position.z, h: Math.atan2(look.x, look.z) });
   if (s !== 'menu' && s !== 'lobby') updateHud(now, dt);
 
   if (useBloom && composer) composer.render(dt); else renderer.render(scene, camera);
@@ -1063,4 +1106,4 @@ if (params.get('autostart') === '1') {
     else if (G.state !== 'menu' && G.state !== 'lobby') clearInterval(iv);
   }, 300);
 }
-window.__game = { skids, get composer() { return composer; }, scene, THREE, itemFx, useItem, get crates() { return crates; }, G, me, remotes, get track() { return track; }, setCar, useMap, audio, renderer, world, camera, net, stats, input, setTier: t => { qSetting = t; tier = t; applyTier(); }, get tier() { return tier; } };
+window.__game = { skids, get composer() { return composer; }, scene, THREE, itemFx, useItem, get crates() { return crates; }, get crowd() { return crowd; }, G, me, remotes, get track() { return track; }, setCar, useMap, audio, renderer, world, camera, net, stats, input, setTier: t => { qSetting = t; tier = t; applyTier(); }, get tier() { return tier; } };

@@ -183,6 +183,34 @@ for (const k of Object.keys(SHOTS)) MAKE['!' + k] = () => [peak(SHOTS[k]())];
 for (const k of Object.keys(AIR)) { MAKE['air-' + k] = AIR[k]; MAKE['room-' + k] = () => room(k); }
 for (const k of Object.keys(MORE)) MAKE['!' + k] = () => [peak(MORE[k]())];        // last, so the older sounds stay exactly as they were
 
+// ---------- the mall. Also added at the end of the list ----------
+// a voice: a buzz through two resonances. f: pitch, vowel: [first, second] resonance
+const voice = (d, f, vowel, a) => { const y = tone(d, f, a, buzz); return mix([filt(y, 'band', vowel[0], 3), 1], [filt(y, 'band', vowel[1], 5), 0.6], [filt(y, 'low', 300), 0.25]); };
+const join = (...parts) => { const y = blank(parts.reduce((m, [x, t]) => Math.max(m, t + x.length / RATE), 0) + 0.01); for (const [x, t] of parts) { const o = secs(t); for (let i = 0; i < x.length && o + i < y.length; i++) y[o + i] += x[i]; } return y; };
+const bump = (d, k = 1) => t => Math.sin(Math.min(1, t / d) * Math.PI) ** k;
+MAKE.tile = () => {                                         // hard wheels on polished stone: a thin hiss, and a tick at every joint
+  const n = secs(2), y = mix([filt(filt(noise(n), 'low', 700, 0.7, true), 'high', 110, 0.7, true), 1], [filt(filt(noise(n), 'band', 3400, 0.9, true), 'low', 6000, 0.7, true), 0.2]);
+  for (let k = 0; k < 4; k++) for (const o of [0, 0.045]) strike(y, k * 0.5 + o + span(0, 0.004), [[420, 0.006, 0.5], [1250, 0.004, 0.45], [2900, 0.002, 0.25]], span(0.35, 0.6), true); return [even(y, 0.13)];
+};
+MAKE['air-mall'] = () => {                                  // a few dozen people talking a long way off, under the hum of the cooling
+  const n = secs(9); return [0, 1].map(() => {
+    const y = mix([filt(noise(n), 'low', 240, 0.7, true), 0.5], [filt(noise(n), 'band', 900, 0.4, true), 0.07]), VOWELS = [[700, 1200], [420, 1900], [520, 950], [600, 1650], [350, 800]];
+    for (let v = 0; v < 12; v++) { const f0 = span(95, 250), loud = span(0.25, 0.8); let at = rnd() * 9; for (let k = 0; k < 22; k++) { const d = span(0.09, 0.24), p = f0 * span(0.88, 1.16), s = voice(d, t => p * (1 - 0.25 * t), VOWELS[Math.floor(rnd() * 5)], bump(d, 0.8)), o = secs(at); for (let i = 0; i < s.length; i++) y[(o + i) % n] += s[i] * loud * 0.35; at += d + (rnd() < 0.2 ? span(0.3, 1.4) : span(0, 0.05)); } }
+    return even(filt(y, 'low', 1900, 0.6, true), 0.085);
+  });
+};
+MAKE['room-mall'] = () => { const n = secs(2.3); return [0, 1].map(s => { const y = filt(shape(noise(n), t => 0.8 * rise(t, 0.03) * fall(t, 0.46)), 'low', 3000); for (const [t, a] of [[0.029, 0.5], [0.047, 0.45], [0.071, 0.4], [0.103, 0.3], [0.148, 0.22]]) { const i0 = secs(t * (s ? 1.11 : 1)); for (let i = 0; i < 24; i++) y[i0 + i] += a * (rnd() * 2 - 1) * fall(i, 7); } return peak(y, 0.8); }); };
+const FOLK = {
+  hey() { return mix([voice(0.85, t => 150 + 70 * Math.sin(Math.min(1, t / 0.3) * Math.PI), [520, 1850], t => rise(t, 0.03) * fall(t, 0.16)), 1], [hush(0.1, 1600, 0.6, t => rise(t, 0.02) * fall(t, 0.03)), 0.5]); },
+  arre() { return join([voice(0.16, t => 235 + 60 * t, [760, 1300], bump(0.16, 0.6)), 0], [voice(0.34, t => 290 - 190 * t, [480, 2100], t => rise(t, 0.03) * fall(t, 0.15)), 0.17]); },
+  oops() { return join([voice(0.2, t => 260 + 420 * t, [380, 820], bump(0.2, 0.6)), 0], [hush(0.14, 4200, 0.5, t => rise(t, 0.02) * fall(t, 0.05)).map(v => v * 0.5), 0.24]); },
+  bell() { const y = blank(2.6); [[0, 784], [0.42, 659], [0.84, 523]].forEach(([t, f]) => strike(y, t, [[f, 0.5, 0.8], [f * 2.01, 0.24, 0.3], [f * 3.02, 0.1, 0.12]])); return y; },
+  cups() { const y = blank(0.7); for (let k = 0; k < 4; k++) { const f = span(2400, 4200); strike(y, rnd() * 0.35, [[f, 0.05, 0.8], [f * 1.7, 0.03, 0.4], [f * 2.6, 0.015, 0.2]], span(0.4, 1)); } return y; },
+  laugh() { return join(...[0, 1, 2, 3, 4].map(k => [voice(0.11, t => 300 - k * 16 - 300 * t, [720, 1350], bump(0.11, 0.6)).map(v => v * 0.82 ** k), k * 0.15])); },
+  gate() { return strike(strike(blank(0.7), 0, [[880, 0.09, 0.8], [1760, 0.05, 0.3]]), 0.085, [[1320, 0.13, 0.9], [2640, 0.07, 0.3]]); },
+};
+for (const k of Object.keys(FOLK)) MAKE['!' + k] = () => [peak(FOLK[k]())];
+
 const made = new Map();
 export const SOUNDS = Object.keys(MAKE);
 export function sound(name) {

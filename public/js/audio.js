@@ -11,8 +11,9 @@ const LIFE = {
   birds: { every: [1.8, 5.5], list: [['blackbird', 4, 0.16], ['sparrow', 4, 0.1], ['tit', 3, 0.08], ['pigeon', 2, 0.1]] },
   evening: { every: [5, 13], list: [['owl', 3, 0.16], ['blackbird', 2, 0.1]] },
   indoors: { every: [9, 22], list: [['clank', 1, 0.07]] },
+  mall: { every: [4, 11], list: [['bell', 1, 0.12], ['cups', 4, 0.06], ['laugh', 3, 0.06], ['arre', 1, 0.04]] },
 };
-const ECHO = { birds: 0.16, evening: 0.16, indoors: 0.34 };
+const ECHO = { birds: 0.16, evening: 0.16, indoors: 0.34, mall: 0.4 };
 
 // One car's engine: loops recorded at several speeds, faded into each other, pulling and coasting kept apart.
 class Engine {
@@ -177,7 +178,7 @@ export class Mixer {
 const load = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } }, save = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 // how loud each one-off sound is when it is your own
 const LOUD = { pickup: 0.28, turbo: 0.55, grease: 0.4, dart: 0.45, jammer: 0.32, pulse: 0.65, bubble: 0.3, block: 0.4, hit: 0.75, warn: 0.1, ready: 0.34, go: 0.42, lap: 0.26, finish: 0.5, tumble: 0.6, splash: 0.6, boost: 0.4,
-  triple: 0.45, spring: 0.45, rocket: 0.6, marbles: 0.35, fake: 0.35, ball: 0.45, bounce: 0.3, balloon: 0.35, splat: 0.5, bomb: 0.35, tick: 0.2, boom: 0.85, drone: 0.4, zap: 0.5, cut: 0.5, swap: 0.4, ghost: 0.35 };
+  triple: 0.45, spring: 0.45, rocket: 0.6, marbles: 0.35, fake: 0.35, ball: 0.45, bounce: 0.3, balloon: 0.35, splat: 0.5, bomb: 0.35, tick: 0.2, boom: 0.85, drone: 0.4, zap: 0.5, cut: 0.5, swap: 0.4, ghost: 0.35, hey: 0.4, arre: 0.4, oops: 0.36, gate: 0.2 };
 
 export class GameAudio {
   constructor(phone = false) {

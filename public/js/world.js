@@ -9,8 +9,9 @@ import { buildGarden } from './garden.js';
 import { buildVegPatch } from './vegpatch.js';
 import { buildWorkshop } from './workshop.js';
 import { buildPond } from './pond.js';
+import { buildMall } from './mall.js';
 
-const BUILD = { garden: buildGarden, vegpatch: buildVegPatch, workshop: buildWorkshop, pond: buildPond };
+const BUILD = { garden: buildGarden, vegpatch: buildVegPatch, workshop: buildWorkshop, pond: buildPond, mall: buildMall };
 
 export function createWorld(renderer, assets, mobile = false) {
   const scene = new THREE.Scene(), world = { scene, map: -1, track: null };
@@ -30,6 +31,7 @@ export function createWorld(renderer, assets, mobile = false) {
     if (airs.has(name)) return airs.get(name);
     const look = PLACES[name], pmrem = new THREE.PMREMGenerator(renderer); let back, env;
     if (look.sky === 'room') { back = new THREE.Color(0x1c1c1b); env = pmrem.fromScene(roomLight(), 0.02).texture; }
+    else if (look.sky === 'mall') { back = new THREE.Color(0x8f8a80); env = pmrem.fromScene(mallLight(), 0.015).texture; }
     else {
       // a photo of a real garden, all the way round. Its own sun was taken out of the picture, because only `sun` can cast shadows
       back = look.sky === 'evening' ? eveningSky(assets.sky, new THREE.Vector3(...look.sunDir).normalize(), mobile) : assets.sky;
@@ -61,7 +63,7 @@ export function createWorld(renderer, assets, mobile = false) {
     clear();
     const track = trackFor(i), place = track.map.place, air = airOf(place);
     look = PLACES[place];
-    Object.assign(world, { map: i, track, sunDir, startLights: [], bobbers: [], scatterMeshes: [], ticks: [], grass: null, water: null });
+    Object.assign(world, { map: i, track, sunDir, startLights: [], bobbers: [], scatterMeshes: [], ticks: [], grass: null, water: null, setGate: null, setCrowd: null, drawCrowd: null, onQuality: null });
     sunDir.set(...look.sunDir).normalize();
     _r.crossVectors(new THREE.Vector3(0, 1, 0), sunDir).normalize(); _u.crossVectors(sunDir, _r).normalize();
     sun.color.set(look.sunLight.color); sun.intensity = look.sunLight.intensity;
@@ -102,6 +104,7 @@ export function createWorld(renderer, assets, mobile = false) {
       sun.shadow.mapSize.set(q.shadowSize, q.shadowSize);
       if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     }
+    if (world.onQuality) world.onQuality(q);
     if (world.grass) world.grass.setQuality(q.grass, q.grassSize);
     for (const m of world.scatterMeshes) m.count = Math.max(1, Math.round(m.userData.full * q.density));
   };
@@ -122,6 +125,15 @@ function eveningSky(sky, sunDir, mobile) {
     const x = (u + dx) * W, r = g.createRadialGradient(x, y, 0, x, y, R * W); r.addColorStop(0, k); r.addColorStop(1, 'rgba(255,120,40,0)'); g.globalCompositeOperation = 'screen'; g.fillStyle = r; g.fillRect(0, 0, W, H);
   }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.mapping = THREE.EquirectangularReflectionMapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; return t;
+}
+
+// A light hall with a glass roof, only used to light the mall and to shine in its floor, glass and paint.
+function mallLight() {
+  const s = new THREE.Scene(), put = (w, h, d, x, y, z, r, g, b, side = THREE.FrontSide) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), side })); m.position.set(x, y, z); s.add(m); };
+  put(60, 16, 36, 0, 6, 0, 1.0, 0.95, 0.86, THREE.BackSide); put(60, 0.2, 36, 0, -1.2, 0, 0.62, 0.57, 0.48); put(60, 0.2, 36, 0, 13.5, 0, 0.95, 0.93, 0.9); put(16, 0.1, 30, 0, 13.2, 0, 5.5, 6, 6.8);
+  for (const x of [-25, -19, 19, 25]) for (const z of [-12, -6, 0, 6, 12]) put(3.6, 0.1, 0.5, x, 13.2, z, 16, 15, 13);
+  for (const z of [-17.8, 17.8]) for (let x = -27; x <= 27; x += 6) put(4.6, 4.2, 0.1, x, 1.4, z, ...[[2.6, 2.1, 1.5], [1.5, 1.9, 2.3], [2.4, 1.6, 1.2], [2.2, 2.2, 2]][(Math.abs(x) + (z > 0 ? 2 : 0)) % 4]);
+  for (const x of [-29.8, 29.8]) put(0.1, 6, 14, x, 2, 0, 4.2, 4.8, 5.6); return s;
 }
 
 // A plain room with strip lights and a bright door, only used to light the workshop and to shine in the paint.

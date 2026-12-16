@@ -25,6 +25,7 @@ export const MALL = {
     at('kiosk', 235, 158, 26, 15, 24), at('kiosk', 252, -164, 26, 15, 24), at('kiosk', -238, -158, 26, 15, 24), at('kiosk', -300, 196, 26, 15, 24),
     at('bed', 386, 15, 16, 70, 7), at('bed', -386, 15, 16, 70, 7),
     ...[[320, 128], [150, 196], [160, -196], [330, -190], [-150, -196], [-322, -190], [-262, 126], [-140, 124], [430, 150], [-430, 150], [430, -180], [-430, -180]].map(([x, z]) => round('planter', x, z, 5, 8)),
+    round('sign', 55, 42, 1.4, 7), round('sign', -334, -163, 1.4, 7), round('sign', 411, 124, 1.4, 7),      // 'wet floor'
     round('pillar', 360, 196, 4, 60), round('pillar', -360, -196, 4, 60), round('pillar', 360, -130, 4, 60), round('pillar', -360, 130, 4, 60),
   ],
   // Benches: only the legs are solid. A car fits underneath. [x, z, along, face]. along: 1 = the long side runs east-west. face: the side people sit on

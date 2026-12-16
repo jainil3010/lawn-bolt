@@ -22,6 +22,11 @@ export const PLACES = {
     sunLight: { color: 0xfff1dc, intensity: 5 }, sky: 'room', brightness: 1, skyLight: 0.5,
     fog: { color: 0x6f6e6a, light: [0.3, 0.3, 0.29], near: 160, far: 1500 }, exposure: 0.8,
   },
+  mall: {
+    sunDir: [0.22, 1, 0.16],
+    sunLight: { color: 0xfff0d8, intensity: 3.4 }, sky: 'mall', brightness: 1, skyLight: 0.4,
+    fog: { color: 0xd8cfbf, light: [0.8, 0.76, 0.68], near: 260, far: 2600 }, exposure: 0.78,
+  },
 };
 
 export const CAR_COLORS = [

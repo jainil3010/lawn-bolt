@@ -126,7 +126,7 @@ export class ItemFx {
     e.mesh = this.model(m.item === 'fake' && mine ? 'ownFake' : m.item); this.ents.set(m.eid, e);
     e.mesh.position.set(e.x, e.y + (m.item === 'grease' ? 0.08 : 0), e.z);
     if (m.item === 'grease') { e.mesh.rotation.y = m.eid; e.mesh.visible = e.y >= 0; }
-    else if (m.item === 'marbles') { e.mesh.rotation.y = e.h; e.mesh.visible = e.y >= 0; }
+    else if (m.item === 'marbles') { e.mesh.rotation.y = e.h; e.mesh.visible = e.y >= 0; if (e.half) e.mesh.scale.x = e.half / RULES.marblesHalf; }
     else if (m.item === 'bomb') e.tickT = 0;
   }
   model(name) { const o = this.models[name].clone(); o.visible = true; this.scene.add(o); return o; }

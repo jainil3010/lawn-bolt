@@ -978,7 +978,7 @@ function frameBody(now) {
   if (s === 'countdown') tickCountdown(now);
 
   // physics at a fixed 60 Hz so every device drives the same
-  if (traffic) { traffic.move((now - G.peopleAt) / 1000); if (me.inRace && !G.muted) honk(now); }
+  if (traffic) { traffic.move((now - G.peopleAt) / 1000); if (me.inRace) honk(now); }
   if (crowd) {
     const cars = [], parked = s === 'menu' || s === 'lobby', at = parked && me.car.group.position;      // people walk round parked cars too
     if (parked) cars.push({ x: at.x, z: at.z, vx: 0, vz: 0, y: 0 }); else if (me.inRace) cars.push({ x: me.sim.x, z: me.sim.z, vx: me.sim.vx, vz: me.sim.vz, y: me.sim.y });

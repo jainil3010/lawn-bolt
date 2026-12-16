@@ -16,6 +16,7 @@ import { clampMap, trackFor } from './public/js/maps.js';
 import { nearest, gapAt } from './public/js/trackcore.js';
 import { Crowd } from './public/js/crowd.js';
 import { Traffic } from './public/js/traffic.js';
+import { openTunnel } from './tunnel.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -33,11 +34,21 @@ const MAX_CLIENTS = 200;
 const MAX_MSGS_PER_SEC = 80;     // a player sends about 20 a second
 const TESTING = process.env.LB_TEST === '1';      // only for tools/: lets a test hand out chosen items
 
-// Set by tools/online.js when a public tunnel is open; shown in the lobby instead of the Wi-Fi link.
-let PUBLIC_URL = '';
-export function setPublicUrl(url) {
-  PUBLIC_URL = url || '';
-  for (const room of rooms.values()) broadcast(room, roomInfo(room));
+// The public https link, once somebody asked for it; shown in the lobby instead of the Wi-Fi link.
+// LINK: '' (none), 'opening', 'open', or why it failed: 'missing', 'slow', 'closed'
+let PUBLIC_URL = '', LINK = '', tunnel = null;
+const tellRooms = () => { for (const room of rooms.values()) broadcast(room, roomInfo(room)); };
+export function openLink(tell = () => {}) {
+  if (tunnel) return;
+  LINK = 'opening'; tellRooms();
+  tunnel = openTunnel(PORT, url => { PUBLIC_URL = url; LINK = 'open'; tellRooms(); tell(url); }, why => { tunnel = null; PUBLIC_URL = ''; LINK = why; tellRooms(); tell('', why); });
+}
+function closeLink() { if (tunnel) tunnel.close(); LINK = ''; tellRooms(); }
+// Only the person sitting at this PC may open or close the link: not phones on the Wi-Fi, not visitors through the link, not other web pages
+const HOME = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+function atThisPc(req) {
+  const from = req.socket.remoteAddress || '', h = req.headers; let o = ''; try { o = new URL(h.origin).host; } catch { /* no origin */ }
+  return /^(::1|127\.|::ffff:127\.)/.test(from) && HOME.test(h.host || '') && o === h.host && !h['cf-connecting-ip'] && !h['x-forwarded-for'];
 }
 let resolveStarted;
 export const started = new Promise(r => { resolveStarted = r; });   // resolves with the port in use
@@ -149,7 +160,7 @@ function broadcast(room, msg) {
 
 function roomInfo(room) {
   return {
-    t: 'room', map: room.map, bots: room.bots, code: room.code, host: room.hostId, state: room.state, laps: room.laps, pub: PUBLIC_URL, clock: room.goAt ? Date.now() - room.goAt : null,      // clock: ms since GO, for the people walking about
+    t: 'room', map: room.map, bots: room.bots, code: room.code, host: room.hostId, state: room.state, laps: room.laps, pub: PUBLIC_URL, link: LINK, clock: room.goAt ? Date.now() - room.goAt : null,      // clock: ms since GO, for the people walking about
     players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, car: p.car, racing: p.racing, bot: !!p.bot })),
   };
 }
@@ -445,7 +456,7 @@ function onMessage(player, msg) {
       player.room = r;
       r.players.set(player.id, player);
       syncBots(r);
-      send(player.ws, { t: 'welcome', id: player.id, lan: lanAddresses().map(a => `http://${a}:${PORT}`) });
+      send(player.ws, { t: 'welcome', id: player.id, home: player.home, lan: lanAddresses().map(a => `http://${a}:${PORT}`) });
       broadcast(r, roomInfo(r));
       if (r.state !== 'lobby') send(player.ws, resultsMsg(r));
       break;
@@ -514,6 +525,9 @@ function onMessage(player, msg) {
       recordFinish(room, player, num(msg.time), msg.best ? num(msg.best) : null);
       break;
     }
+    case 'link':            // the https link for phones, on or off
+      if (player.home) { if (msg.on) openLink(); else closeLink(); }
+      break;
     case 'ping':
       send(player.ws, { t: 'pong', c: msg.c });
       break;
@@ -521,9 +535,9 @@ function onMessage(player, msg) {
 }
 
 const wss = new WebSocketServer({ server, maxPayload: 4096 });
-wss.on('connection', ws => {
+wss.on('connection', (ws, req) => {
   if (wss.clients.size > MAX_CLIENTS) { send(ws, { t: 'error', msg: 'The server is full right now.' }); ws.close(); return; }
-  const player = { id: nextId++, ws, room: null, name: 'Racer', color: 0, car: 0, racing: false, finished: false, s: null, item: null, uses: 0, shieldUntil: 0, immuneUntil: 0, safeUntil: 0, warpUntil: 0, alive: true, msgT: 0, msgN: 0 };
+  const player = { id: nextId++, ws, home: atThisPc(req), room: null, name: 'Racer', color: 0, car: 0, racing: false, finished: false, s: null, item: null, uses: 0, shieldUntil: 0, immuneUntil: 0, safeUntil: 0, warpUntil: 0, alive: true, msgT: 0, msgN: 0 };
   ws.on('message', data => {
     // flood guard: ignore anything past the per-second budget, drop the connection if it is far over
     const now = Date.now();

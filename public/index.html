@@ -28,7 +28,7 @@
     <div id="hud-time"><div id="time">0:00.00</div><div id="best">BEST --:--.--</div></div>
     <div id="guide" class="hidden"><div><svg id="guide-arrow" viewBox="0 0 64 64"><path d="M32 4L58 38H42V60H22V38H6z"/></svg></div><b id="guide-n"></b></div>
     <canvas id="minimap" width="220" height="220"></canvas>
-    <div id="hud-speed"><span id="speed">0</span><small>km/h</small><div id="speedbar"><i id="speedfill"></i></div></div>
+    <div id="hud-speed"><span id="speed">0</span><small>km/h</small><div id="speedbar"><i id="speedfill"></i></div><div id="level"><i id="level-dot"></i></div></div>
     <div id="item"><div id="item-icon"></div><div id="item-text"><span id="item-name"></span><small id="item-tip"></small><small>Shift / E</small></div></div>
     <div id="feed"></div>
     <div id="incoming" class="hidden">DART BEHIND YOU</div>
@@ -44,11 +44,12 @@
       <button data-key="left" aria-label="Steer left"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button>
       <button data-key="right" aria-label="Steer right"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></button>
     </div>
-    <div class="pad right">
+    <div class="pad right" id="pad-right">
       <button data-key="item" id="touch-item" aria-label="Use power-up"></button>
-      <button data-key="brake" class="brake">BRAKE</button>
+      <button data-key="brake" id="touch-brake" class="brake">BRAKE</button>
       <button data-key="gas" class="gas">GAS</button>
     </div>
+    <div class="pad mid" id="pad-tilt"></div>
   </div>
 
   <div id="topbar">
@@ -64,6 +65,7 @@
       <p class="tag">Four RC cars, seven maps, real city traffic. Grab crates, zap your friends.</p>
       <label class="field"><span>Your name</span><input id="name" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Racer"></label>
       <div class="field carfield"><span>Your car</span><div class="carpick"></div></div>
+      <div class="field steerpick hidden"></div>
       <div class="field"><span>Colour</span><div id="colors" class="swatches"></div></div>
       <div class="row">
         <button id="btn-create" class="btn primary">Create a race</button>
@@ -93,6 +95,8 @@
           <img id="qr" alt="QR code to join" width="150" height="150">
           <div id="share-url" class="url"></div>
           <button id="btn-copy" class="btn small">Copy link</button>
+          <button id="btn-link" class="btn small hidden">Get a phone link</button>
+          <p id="link-note" class="hint hidden"></p>
         </div>
       </div>
       <div class="choices">
@@ -138,6 +142,7 @@
         </div>
         <div id="quality-note" class="hint"></div>
       </div>
+      <div class="field steerpick hidden"></div>
       <div class="field vols"><span>Sound</span>
         <label>Engines<input type="range" min="0" max="100" data-vol="engines"></label>
         <label>Effects<input type="range" min="0" max="100" data-vol="effects"></label>

@@ -212,6 +212,16 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 #touch button.brake.down { background: rgba(232, 65, 44, 0.8); }
 #touch #touch-item { border-radius: 50%; opacity: 0.55; }
 #touch #touch-item.full { opacity: 1; border-color: currentColor; background: rgba(14, 38, 24, 0.85); }
+/* steering by tilt: three buttons, one thumb for brake and power-up, the other for gas */
+#touch .pad.mid { left: calc(18px + var(--sl)); align-items: flex-end; display: none; }
+#touch.tilt .pad.left { display: none; } #touch.tilt .pad.mid { display: flex; }
+#touch.tilt button.gas { width: min(32vh, 136px); }
+#level { display: none; position: relative; width: 120px; height: 5px; margin: 5px auto 0; border-radius: 3px; background: rgba(255, 255, 255, 0.28); }
+#level::after { content: ''; position: absolute; left: 50%; top: -2px; width: 1px; height: 9px; background: rgba(255, 255, 255, 0.7); }
+#level i { position: absolute; left: 50%; top: -3px; width: 11px; height: 11px; margin-left: -5.5px; border-radius: 50%; background: var(--accent); }
+body.tilt #level { display: block; }
+.steerpick .seg { grid-template-columns: 1fr 1fr; } .steerpick .seg.reach { grid-template-columns: repeat(3, 1fr); margin-top: 6px; } .steerpick .seg button { height: 34px; font-size: 13px; } .steerpick .hint { margin: 6px 0 0; } .steerpick .btn { margin-top: 6px; width: 100%; }
+#btn-link { margin-top: 6px; } #link-note { margin: 6px 0 0; font-size: 11px; }
 body.touch #item { display: none; }
 body.touch #incoming { bottom: auto; top: calc(116px + var(--st)); }      /* clear of the buttons and the short messages */
 body.touch #hud-speed { bottom: calc(10px + var(--sb)); }

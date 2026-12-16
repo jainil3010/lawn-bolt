@@ -20,6 +20,7 @@ import { loadAssets } from './assets.js';
 import { createCar, updateCar, warmCar } from './car.js';
 import { Skids } from './skids.js';
 import { Input } from './input.js';
+import { Tilt, REACH } from './tilt.js';
 import { Net } from './net.js';
 import { GameAudio } from './audio.js';
 import { Particles } from './fx.js';
@@ -68,6 +69,7 @@ const audio = new GameAudio(isMobile); audio.setMap(track.map);
 const itemFx = new ItemFx(scene, fx); itemFx.setTrack(track, crates);
 itemFx.sfx = (name, at) => audio.sfx(name, at);
 const input = new Input($('touch'));
+const tilt = new Tilt(); input.tilt = tilt;
 const net = new Net();
 
 // ---------- quality ----------
@@ -249,7 +251,48 @@ function buildMap() {
   const shaders = renderer.compileAsync(scene, camera).catch(() => {}); renderer.setRenderTarget(null);
   Promise.race([shaders, new Promise(ok => setTimeout(ok, 5000))]).then(done);
 }
-if (G.touch) $('controls-hint').textContent = 'Phone: steer with the left buttons, GAS and BRAKE on the right, and the round button uses your power-up. Hold your phone sideways.';
+
+// ---------- phone: steer with the two buttons, or by turning the phone ----------
+const WHY = {
+  secure: 'Tilt needs the secure phone link. On the computer, open the lobby, press "Get a phone link" and scan the new code.',
+  denied: 'The phone did not allow the motion sensor. Allow motion sensors for this site, or close this page, open it again and choose Allow.',
+  none: 'This phone does not send its tilt to the browser. Check that motion sensors are allowed for this site, then try again.',
+};
+G.tilt = store.get('lb_tilt', '0') === '1'; tilt.reach = REACH[store.get('lb_reach', 'normal')] || REACH.normal;
+let tiltNote = '';
+for (const box of document.querySelectorAll('.steerpick')) {
+  box.innerHTML = `<span>Steering</span><div class="seg"><button type="button" data-tilt="0">Buttons</button><button type="button" data-tilt="1">Tilt the phone</button></div>
+    <div class="tiltmore"><div class="seg reach"><button type="button" data-reach="gentle">Gentle</button><button type="button" data-reach="normal">Normal</button><button type="button" data-reach="quick">Quick</button></div><button type="button" class="btn small ghost centre">Hold it straight, then tap here</button></div><p class="hint"></p>`;
+  box.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.tilt) setTilt(b.dataset.tilt === '1');
+    else if (b.dataset.reach) { tilt.reach = REACH[b.dataset.reach]; store.set('lb_reach', b.dataset.reach); paintSteer(); }
+    else { tilt.centre(60); toast('This is straight ahead now'); }
+  });
+}
+// Must run inside a tap: an iPhone only asks for the sensor then
+async function setTilt(on) {
+  tiltNote = ''; if (!on) { tilt.stop(); G.tilt = false; store.set('lb_tilt', '0'); updateOverlays(); return; }
+  if (tilt.live) return;
+  G.tilt = true; store.set('lb_tilt', '1'); const why = await tilt.start();
+  if (why && G.tilt) { tiltNote = WHY[why]; G.tilt = false; if (G.state === 'countdown' || G.state === 'racing') toast('No tilt from this phone, so use the buttons'); }
+  updateOverlays();
+}
+const wakeTilt = () => { if (G.tilt && !tilt.on) setTilt(true); };       // chosen last time: start it with the first tap
+window.addEventListener('click', e => { if (!e.target.closest || !e.target.closest('.steerpick')) wakeTilt(); });
+function paintSteer() {
+  const on = G.tilt && tilt.live;
+  for (const box of document.querySelectorAll('.steerpick')) {
+    show(box, G.touch); show(box.querySelector('.tiltmore'), on && !box.closest('#menu'));
+    for (const b of box.querySelectorAll('[data-tilt]')) b.classList.toggle('on', (b.dataset.tilt === '1') === G.tilt);
+    for (const b of box.querySelectorAll('[data-reach]')) b.classList.toggle('on', REACH[b.dataset.reach] === tilt.reach);
+    box.querySelector('.hint').textContent = tiltNote || (on ? box.closest('#menu') ? 'Turn the phone like a steering wheel. More in Settings.' : 'Turn the phone like a steering wheel.' : '');
+  }
+  $('touch').classList.toggle('tilt', on); document.body.classList.toggle('tilt', on);
+  const [item, brake] = ['touch-item', 'touch-brake'].map($), home = on ? $('pad-tilt') : $('pad-right');
+  if (item.parentNode !== home) { if (on) home.append(brake, item); else home.prepend(item, brake); }
+  if (G.touch) $('controls-hint').textContent = on ? 'Phone: turn it like a steering wheel. GAS on the right, BRAKE on the left, and the round button uses your power-up.' : 'Phone: steer with the left buttons, GAS and BRAKE on the right, and the round button uses your power-up. Hold your phone sideways.';
+}
 
 let joining = false;
 async function join(code) {
@@ -279,7 +322,7 @@ nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') (codeInput.v
 
 // ---------- network messages ----------
 net.on('error', m => { $('menu-msg').textContent = m.msg || 'Something went wrong.'; joining = false; net.close(); });
-net.on('welcome', m => { G.myId = m.id; G.lan = m.lan || []; });
+net.on('welcome', m => { G.myId = m.id; G.lan = m.lan || []; G.home = !!m.home; });
 net.on('room', m => {
   const first = !G.room;
   G.room = m; G.isHost = m.host === G.myId; G.laps = m.laps;
@@ -490,6 +533,9 @@ function renderLobby() {
   const online = !!G.room.pub || !/^(localhost|127\.|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
   $('share-label').textContent = online ? 'Friends anywhere scan this' : 'Friends on the same Wi-Fi scan this';
   $('share-url').textContent = url.replace(/^https?:\/\//, '');
+  const link = G.room.link || ''; show($('btn-link'), !!G.home); $('btn-link').disabled = link === 'opening';
+  $('btn-link').textContent = link === 'opening' ? 'Opening the link...' : link === 'open' ? 'Close phone link' : 'Get a phone link';
+  $('link-note').textContent = !G.home ? '' : link === 'open' ? 'Works on any phone, also with tilt steering. Anyone with the link can join.' : link === 'missing' ? 'The link program (cloudflared) is missing. See the README.' : link === 'slow' || link === 'closed' ? 'No link. Check the internet connection and try again.' : link === 'opening' ? 'This takes about 10 seconds.' : 'Needed for tilt steering.'; show($('link-note'), !!G.home);
   if (url !== lastQr) { lastQr = url; $('qr').src = '/qr?u=' + encodeURIComponent(url); }
   [...$('maps').children].forEach((b, i) => { b.classList.toggle('on', i === G.room.map); b.disabled = !G.isHost; });
   $('map-note').textContent = G.isHost ? MAPS[G.room.map].blurb : 'The host picks the track. ' + MAPS[G.room.map].blurb;
@@ -508,6 +554,7 @@ $('bots-minus').addEventListener('click', () => net.send({ t: 'bots', n: G.room.
 $('bots-plus').addEventListener('click', () => net.send({ t: 'bots', n: G.room.bots + 1 }));
 $('btn-start').addEventListener('click', () => { audio.start(); net.send({ t: 'start' }); });
 $('btn-leave').addEventListener('click', leaveGame);
+$('btn-link').addEventListener('click', () => net.send({ t: 'link', on: G.room.link !== 'open' }));
 $('btn-copy').addEventListener('click', async () => {
   const url = shareUrl();
   let ok = false;
@@ -551,7 +598,7 @@ function startCountdown(m) {
 }
 
 function go() {
-  G.state = 'racing';
+  G.state = 'racing'; tilt.centre();
   G.goAt = performance.now(); G.lapStart = G.goAt;
   world.setStartLights(5, 0x40ff80);
   setTimeout(() => { if (G.state !== 'countdown') world.setStartLights(0, 0); }, 2500);
@@ -663,7 +710,7 @@ function updateOverlays() {
   show($('spectate'), s === 'spectate');
   for (const id of ['hud-left', 'hud-time', 'hud-speed', 'item']) show($(id), s !== 'spectate'); show($('guide'), !!track.floor && s !== 'spectate');
   const driving = s === 'countdown' || s === 'racing';
-  show($('touch'), G.touch && driving);
+  show($('touch'), G.touch && driving); paintSteer();
   document.body.classList.toggle('touch', G.touch);
   show($('rotate'), G.touch && driving && window.innerHeight > window.innerWidth);
   if (s !== 'countdown' && G.countShown !== 'GO!') show($('countdown'), false);
@@ -684,7 +731,8 @@ $('btn-full').addEventListener('click', () => {
   const el = document.documentElement;
   try {
     if (document.fullscreenElement) document.exitFullscreen();
-    else if (el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' }).catch(() => toast('Full screen is not available here'));
+    // held sideways for good: turning the phone to steer must not turn the picture
+    else if (el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' }).then(() => { if (G.touch && screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); }).catch(() => toast('Full screen is not available here'));
     else toast('Full screen is not available on this browser');
   } catch { toast('Full screen is not available here'); }
 });
@@ -907,7 +955,7 @@ function setText(id, v) { if (hudCache[id] !== v) { hudCache[id] = v; $(id).text
 let hudTick = 0, mmTick = 0;
 function updateHud(now, dt) {
   const racing = G.state === 'racing';
-  setText('speed', String(Math.round(Math.abs(pose.v) * KMH)));
+  setText('speed', String(Math.round(Math.abs(pose.v) * KMH))); if (tilt.live) $('level-dot').style.transform = `translateX(${(-tilt.steer * 54).toFixed(1)}px)`;
   $('speedfill').style.width = Math.min(100, Math.abs(pose.v) / MAX_TOP * 100).toFixed(1) + '%';
   setText('time', fmt(racing ? now - G.goAt : (G.finishTime !== null ? G.finishTime : 0)));
   const wrong = racing && me.sim.wrongOn, left = wrong ? Math.max(1, Math.ceil(me.sim.wrongLeft)) : 0;

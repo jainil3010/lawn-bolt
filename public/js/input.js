@@ -1,11 +1,12 @@
 // Keyboard (PC) and on-screen touch buttons (phones). Touch uses Pointer Events
-// tracked per finger, so steering and the pedals work at the same time.
+// tracked per finger, so steering and the pedals work at the same time. Turning the phone can steer too (tilt.js).
 export class Input {
   constructor(touchRoot) {
     this.keys = new Set();
     this.pointers = new Map();     // pointerId -> key
     this.touchRoot = touchRoot;
     this.usedTouch = false;
+    this.tilt = null;
     this.onTouchDetected = null;
     this.onItem = null;            // use the power-up (fires once per press)
     this.onReset = null;
@@ -66,8 +67,9 @@ export class Input {
   }
 
   get() {
+    const keys = (this.has('left') ? 1 : 0) - (this.has('right') ? 1 : 0);
     return {
-      steer: (this.has('left') ? 1 : 0) - (this.has('right') ? 1 : 0),
+      steer: keys || (this.tilt ? this.tilt.steer : 0),
       throttle: this.has('gas') ? 1 : 0,
       brake: this.has('brake') ? 1 : 0,
     };

@@ -48,7 +48,9 @@ export class Skids {
     const side = Math.min(1, Math.max(0, (Math.abs(slip) - (loose ? 3.4 : 4)) / 4.5)), spin = Math.min(1, (p.spin || 0) * 1.2) * 0.8, lock = p.braking && sp > 9 ? 0.5 : 0;
     const on = ink && this.enabled && !(f & 32) && Math.abs(p.roll || 0) < 0.15;
     car.wheels.forEach((w, i) => {
-      const rear = w.end < 0, k = !on ? 0 : f & 16 ? 0.9 : Math.max(side * (rear ? 1 : 0.75), w.driven ? spin : 0, lock);
+      // in real driving every tyre knows how much it slides
+      const rear = w.end < 0, own = p.body && p.body.wheels[(rear ? 2 : 0) + (w.side > 0 ? 0 : 1)];
+      const k = !on ? 0 : f & 16 ? 0.9 : own ? (own.N < 0.5 ? 0 : Math.max(Math.min(1, Math.max(0, (Math.abs(own.slip) - (loose ? 5 : 4.5)) / 5)), sp > 2 || own.spin > 0.5 ? own.spin * 0.8 : 0, own.locked && sp > 5 ? 0.7 : 0)) : Math.max(side * (rear ? 1 : 0.75), w.driven ? spin : 0, lock);
       if (k < 0.06) { if (t.wheels[i]) this.end(t.wheels[i]); t.wheels[i] = null; return; }
       const s = Math.sin(p.h), c = Math.cos(p.h), wx = w.pivot.position.x, wz = w.pivot.position.z;
       const x = p.x + c * wx + s * wz, z = p.z - s * wx + c * wz, y = (p.y || 0) - Math.tan(p.pitch || 0) * wz + LIFT, a = ink[3] * k, q = t.wheels[i];

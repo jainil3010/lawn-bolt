@@ -141,9 +141,10 @@ const G = {
   countdownEnd: 0, countShown: null, goAt: 0, lapStart: 0, skipLap: false, lapsDone: 0, bestLap: null, finishTime: null,
   auto: params.get('auto') === '1', touch: params.get('touch') === '1' || isMobile,
   color: Math.max(0, Math.min(7, parseInt(store.get('lb_color', String(Math.floor(Math.random() * 8))), 10) || 0)),
+  real: (params.get('real') ?? store.get('lb_real', '1')) !== '0',      // four real tyres, or the easy handling
   myPlace: 1, car: pick('car', clampCar), map: world.map, building: false,
 };
-const me = { sim: new CarSim(track, carAt(G.car).spec), car: createCar(G.car, CAR_COLORS[G.color].hex), inRace: false, braking: false, throttle: 0, simT: 1, sentT: 0, item: null, uses: 0, itemAt: 0, askedAt: 0, shieldUntil: 0, immuneUntil: 0, hitAsk: new Map(), shake: 0 };
+const me = { sim: new CarSim(track, carAt(G.car).spec, G.real), car: createCar(G.car, CAR_COLORS[G.color].hex), inRace: false, braking: false, throttle: 0, simT: 1, sentT: 0, item: null, uses: 0, itemAt: 0, askedAt: 0, shieldUntil: 0, immuneUntil: 0, hitAsk: new Map(), shake: 0 };
 scene.add(me.car.group);
 const onPole = () => { const g0 = gridSlot(track, 0); me.sim.reset(g0.x, g0.z, g0.h); };
 onPole();                                // the menu backdrop
@@ -174,8 +175,9 @@ setColor(G.color);
 const BARS = [['speed', 'Top speed'], ['accel', 'Pull'], ['handling', 'Cornering'], ['offroad', 'Off road'], ['weight', 'Weight']];
 for (const box of document.querySelectorAll('.carpick')) {
   box.innerHTML = `<div class="pickrow"><button class="btn small round" data-step="-1" aria-label="Previous car">&lsaquo;</button><div class="pickname"><b></b><small></small></div><button class="btn small round" data-step="1" aria-label="Next car">&rsaquo;</button></div>
-    <div class="bars">${BARS.map(([, n]) => `<span>${n}</span><i><em></em></i>`).join('')}</div><p class="hint"></p>`;
-  box.addEventListener('click', e => { const b = e.target.closest('[data-step]'); if (b) setCar((G.car + Number(b.dataset.step) + CARS.length) % CARS.length); });
+    <div class="bars">${BARS.map(([, n]) => `<span>${n}</span><i><em></em></i>`).join('')}</div><p class="hint"></p>
+    <div class="seg drive"><button type="button" data-real="0">Easy driving</button><button type="button" data-real="1">Real driving</button></div><p class="hint drivehint"></p>`;
+  box.addEventListener('click', e => { const b = e.target.closest('[data-step]'); if (b) setCar((G.car + Number(b.dataset.step) + CARS.length) % CARS.length); const d = e.target.closest('[data-real]'); if (d) setReal(d.dataset.real === '1'); });
 }
 function paintCar() {
   const c = carAt(G.car);
@@ -184,18 +186,24 @@ function paintCar() {
     box.querySelectorAll('em').forEach((e, k) => { e.style.width = c.bars[BARS[k][0]] * 10 + '%'; });
   }
 }
+// Easy: the car does what you point it at. Real: four tyres that each grip, slide and spin on their own.
+function setReal(on) {
+  if (on !== G.real) { G.real = on; store.set('lb_real', on ? '1' : '0'); const at = me.sim; me.sim = new CarSim(track, carAt(G.car).spec, on); me.sim.reset(at.x, at.z, at.h); }
+  for (const b of document.querySelectorAll('[data-real]')) b.classList.toggle('on', (b.dataset.real === '1') === on);
+  for (const p of document.querySelectorAll('.drivehint')) p.textContent = on ? 'Four tyres, real slides. Brake before the bend; hold GAS and BRAKE together to swing the tail out.' : 'Simple and forgiving. Good for a first race.';
+}
 function setCar(i) {
   if (i !== G.car) {
     G.car = i; store.set('lb_car', String(i));
     const old = me.car, at = me.sim; scene.remove(old.group); old.dispose();
     me.car = createCar(i, CAR_COLORS[G.color].hex); scene.add(me.car.group); setBlob(me.car);
-    me.sim = new CarSim(track, carAt(i).spec); me.sim.reset(at.x, at.z, at.h);
+    me.sim = new CarSim(track, carAt(i).spec, G.real); me.sim.reset(at.x, at.z, at.h);
     audio.setCar(carAt(i), true);
     if (G.state === 'lobby') net.send({ t: 'look', car: i });
   }
   paintCar();
 }
-paintCar(); audio.setCar(carAt(G.car));
+paintCar(); setReal(G.real); audio.setCar(carAt(G.car));
 
 // ---------- choosing a map (the host picks, everyone loads the same one) ----------
 MAPS.forEach((m, i) => {
@@ -220,7 +228,7 @@ function buildMap() {
   if (G.map === world.map) return;
   track = world.load(G.map); crates = cratePositions(track);
   itemFx.setTrack(track, crates); skids.clear(); buildMinimap(); audio.setMap(track.map);
-  me.sim = new CarSim(track, carAt(G.car).spec); onPole();
+  me.sim = new CarSim(track, carAt(G.car).spec, G.real); onPole();
   if (G.state === 'lobby') placeLobbyCars();
   const mine = G.map, done = () => { if (mine === G.map) { G.building = false; last = performance.now(); show($('building'), false); } };
   if (useBloom && composer) renderer.setRenderTarget(composer.sceneRT);
@@ -847,7 +855,7 @@ setInterval(() => {
   const s = me.sim;
   if (me.simT === me.sentT && G.state !== 'countdown') return;        // nothing new since the last packet
   me.sentT = me.simT;
-  net.send({ t: 's', d: [r2(s.x), r2(s.z), r3(s.h), r2(s.vf), r2(s.steer), Math.round(s.prog * 1e5) / 1e5, Math.round(me.simT), r2(s.y), r2(s.pitch), r2(s.roll), s.flags()] });
+  net.send({ t: 's', d: [r2(s.x), r2(s.z), r3(s.h), r2(s.vf), r2(s.turned), Math.round(s.prog * 1e5) / 1e5, Math.round(me.simT), r2(s.y), r2(s.pitch), r2(s.roll), s.flags()] });
 }, 50);
 
 // ---------- HUD ----------
@@ -930,7 +938,7 @@ function frameBody(now) {
   pose.y = sim.py + (sim.y - sim.py) * k; pose.pitch = sim.pitch; pose.roll = sim.roll; pose.flags = simulate ? sim.flags() : 0; pose.dirt = sim.dirt;
   me.car.shield = now < me.shieldUntil;
   pose.road = roadY(track, sim.idx); pose.floor = overGap(sim.idx) ? pose.y : pose.road; pose.planks = sim.planks;
-  pose.v = simulate ? sim.vf : 0; pose.steer = sim.steer; pose.braking = me.braking; pose.offroad = sim.offroad; pose.spin = simulate ? sim.wheelspin : 0; pose.tall = G.car === 3 ? 1 : 0;
+  pose.v = simulate ? sim.vf : 0; pose.steer = sim.turned; pose.body = sim.real; pose.braking = me.braking; pose.offroad = sim.offroad; pose.spin = simulate ? sim.wheelspin : 0; pose.tall = G.car === 3 ? 1 : 0;
   me.car.setGhost(simulate && sim.ghostT > 0);
   if (me.car.group.visible) updateCar(me.car, pose, dt);
 

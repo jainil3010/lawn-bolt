@@ -5,10 +5,11 @@ import { MAPS, trackFor } from '../public/js/maps.js';
 import { CarSim } from '../public/js/physics.js';
 import { autopilot, trackPoint, gapAt, toGap, nearest, RUN_UP } from '../public/js/trackcore.js';
 import { ITEMS, SELF, RULES, rollItem, makeEnt, stepEnt, touches, aimBalloon, bumping, ahead } from '../public/js/items.js';
+const REAL = process.env.REAL === '1';       // REAL=1: the four-tyre driving
 
 const DT = 1 / 60; let bad = 0, n = 0;
 const check = (ok, what) => { n++; if (!ok) { bad++; if (bad < 40) console.log('  FAIL', what); } };
-const at = (T, car, m, v, lat = 0) => { const s = new CarSim(T, car.spec), i = m / T.spacing, p = trackPoint(T, i, lat); s.reset(p.x, p.z, p.h); s.vx = Math.sin(p.h) * v; s.vz = Math.cos(p.h) * v; return s; };
+const at = (T, car, m, v, lat = 0) => { const s = new CarSim(T, car.spec, REAL), i = m / T.spacing, p = trackPoint(T, i, lat); s.reset(p.x, p.z, p.h); s.vx = Math.sin(p.h) * v; s.vz = Math.cos(p.h) * v; return s; };
 const drive = (T, s, car) => s.step(DT, autopilot(T, s.idx, s.x, s.z, s.h, s.vf, 0.7, 0, car.spec.ai), []);
 const sane = s => [s.x, s.z, s.y, s.h, s.vx, s.vz, s.prog, s.pitch, s.roll].every(Number.isFinite) && Math.abs(s.lat) < 11;
 

@@ -125,9 +125,12 @@ export function updateCar(car, pose, dt, far = false) {
     // mud builds up on dirt and grass, and a little dust shakes off on the hard surface
     car.dirt.value = clamp(car.dirt.value + dt * sn * (air ? 0 : loose ? 0.022 : -0.004), 0, 0.95);
   }
+  const B = pose.body;                                             // real driving: lean, dive and bounce come from the car's own springs
+  if (B && dt > 0) { const q = 1 - Math.exp(-22 * dt); car.roll += (clamp(B.roll * 2.4, -0.2, 0.2) - car.roll) * q; car.pitch += (clamp(-B.pitch * 2.4, -0.14, 0.14) - car.pitch) * q; }
   const speed = flags & 2 ? 0 : pose.v;
   for (const w of car.wheels) {
-    w.spin.rotation.x += (speed * dt / w.r + (w.driven ? (pose.spin || 0) * 22 * dt : 0)) * w.dir;
+    const own = B && B.wheels[(w.end < 0 ? 2 : 0) + (w.side > 0 ? 0 : 1)];      // this wheel in the driving model
+    w.spin.rotation.x += own && own.locked ? 0 : (speed * dt / w.r + (w.driven ? (own ? own.spin : pose.spin || 0) * 22 * dt : 0)) * w.dir;
     if (w.steers) w.pivot.rotation.y = pose.steer * 0.5 * w.steers;
     // each wheel follows the bumps on its own, drops in the air, and tucks up on the loaded side
     const rough = air ? 0 : (Math.sin(car.t * 31 + w.ph) + Math.sin(car.t * 19.3 + w.ph * 2.1)) * 0.5 * sn * (loose ? 0.32 : 0.05), load = air ? -0.5 : -car.latG * w.side * 0.18;

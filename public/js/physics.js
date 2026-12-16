@@ -2,6 +2,7 @@
 // flips. Runs at a fixed 60 Hz step (see main.js). The server uses it for its drivers too.
 import { nearest, trackPoint, groundAt, rampAt, isDirt, roadY, gapAt, toGap, kindAt, safeSpot } from './trackcore.js';
 import { CARS } from './cars.js';
+import { Chassis } from './tyres.js';
 
 // The same for every car. What makes the cars different is in cars.js.
 export const PHYS = {
@@ -19,8 +20,10 @@ const nextGap = (T, s) => (gapAt(T, s) || T.gaps.find(g => g.a > s * T.spacing) 
 const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 
 export class CarSim {
-  constructor(track, spec = CARS[0].spec) {
-    this.track = track; this.spec = spec;
+  // real: four separate tyres (tyres.js) instead of the simple handling below
+  constructor(track, spec = CARS[0].spec, real = false) {
+    this.track = track; this.spec = spec; this.real = real && spec.chassis ? new Chassis(spec) : null;
+    this.hold = 1; this.slick = 0;             // how well the floor grips, and how much it slows you (open floors, see floor.js)
     this.reset(0, 0, 0);
   }
 
@@ -30,7 +33,7 @@ export class CarSim {
     this.vx = 0; this.vz = 0; this.vy = 0;
     this.vf = 0; this.vl = 0;
     this.pitch = 0; this.roll = 0; this.air = false; this.airT = 0; this.landed = 0;
-    this.steer = 0;
+    this.steer = 0; if (this.real) this.real.reset();
     this.motor = 0; this.shift = 0; this.wheelspin = 0;       // throttle the motor has reached, weight moved back (+) or forward (-), 0..1
     this.offroad = false; this.dirt = false; this.sliding = false;
     this.wallHit = 0; this.bump = 0; this.flipT = 0; this.knock = 0;   // knock: how hard the last hit was
@@ -83,6 +86,9 @@ export class CarSim {
     }
   }
 
+  // how far the front wheels are turned, -1..1, for drawing
+  get turned() { return this.real ? Math.max(-1.2, Math.min(1.2, this.real.steer / 0.5)) : this.steer; }
+
   flags() {
     return (this.boostT > 0 ? 1 : 0) | (this.stallT > 0 ? 2 : 0) | (this.jamT > 0 ? 4 : 0) |
       (this.slowT > 0 ? 8 : 0) | (this.spinT > 0 ? 16 : 0) | (this.air ? 32 : 0) | (this.wetT > 0 ? 64 : 0) |
@@ -95,7 +101,7 @@ export class CarSim {
     this.x = this.px = x; this.z = this.pz = z; this.h = this.ph = h; this.y = this.py = Math.max(y, groundAt(T, nr.s, nr.lat)); this.idx = nr.s; this.lat = nr.lat;
     this.vx = Math.sin(h) * v; this.vz = Math.cos(h) * v; this.vf = v; this.vl = this.vy = 0;
     this.lastFrac = ((nr.s / T.n) % 1 + 1) % 1; this.prog = Math.round(prog - this.lastFrac) + this.lastFrac;
-    this.pitch = this.roll = this.steer = 0; this.air = false; this.flipT = this.spinT = this.wetT = this.boostT = 0; this.softT = 0.8;
+    this.pitch = this.roll = this.steer = 0; if (this.real) this.real.reset(); this.air = false; this.flipT = this.spinT = this.wetT = this.boostT = 0; this.softT = 0.8;
     this.wrongWay = 0; this.wrongOn = false; this.wrongLeft = PHYS.wrongWaySecs;
   }
 
@@ -106,6 +112,7 @@ export class CarSim {
     const p = trackPoint(this.track, this.idx, Math.max(-4, Math.min(4, this.lat)));
     this.x = this.px = p.x; this.z = this.pz = p.z; this.h = this.ph = p.h;
     this.y = this.py = groundAt(this.track, this.idx, this.lat);
+    if (this.real) this.real.reset();
     this.vx = this.vz = this.vy = 0; this.pitch = this.roll = 0; this.flipT = this.spinT = 0; this.air = false; this.wetT = this.boostT = this.slipT = this.rocketT = 0;
     this.vf = this.vl = 0; this.wrongWay = 0; this.wrongOn = false; this.wrongLeft = PHYS.wrongWaySecs;
   }
@@ -136,6 +143,7 @@ export class CarSim {
     const helpless = this.flipT > 0 || this.spinT > 0 || this.wetT > 0;
     this.sliding = false; this.wheelspin = 0;
     this.motor += (throttle - this.motor) * (S.punch ? Math.min(1, S.punch * dt) : 1);
+    if (this.real && (helpless || this.air)) { this.real.hang(dt); this.real.r = this.air && !helpless ? this.steer * 0.7 : 0; }
     if (helpless) {
       // sliding along out of control: keep the direction of travel, lose speed
       const k = Math.exp(-(this.wetT > 0 ? 4 : this.flipT > 0 ? 2.6 : 1.3) * dt);
@@ -154,6 +162,8 @@ export class CarSim {
 
       // --- motor and brakes
       if (boost && this.stallT <= 0) throttle = 1;
+      if (this.real) this.real.step(this, dt, { throttle, brake, steer: this.steer, boost, top, gas: boost ? 1 : S.punch ? this.motor : throttle });
+      else {
       const vf0 = vf, ground = this.offroad ? 2 : this.dirt ? 1 : 0, gas = boost ? 1 : S.punch ? this.motor : throttle;
       if (gas > 0.01 && throttle > 0) {
         const k = 1 - 0.85 * Math.pow(Math.max(vf, 0) / top, 2), hold = S.traction[ground];
@@ -191,6 +201,7 @@ export class CarSim {
 
       this.vx = sinH * vf + cosH * vl;
       this.vz = cosH * vf - sinH * vl;
+      }
     }
 
     if (others && this.ghostT <= 0 && this.softT <= 0) this.bumpCars(others);
@@ -249,7 +260,7 @@ export class CarSim {
         if (this.wetT <= 0) { this.wetT = 1.3; this.knock = impact; this.flipT = this.spinT = this.boostT = 0; this.roll = 0; this.vx *= 0.35; this.vz *= 0.35; }
         this.air = false; this.vy = 0;
       } else if (this.air) {
-        this.air = false; this.landed = 0.3; this.knock = impact;
+        this.air = false; this.landed = 0.3; this.knock = impact; if (this.real) this.real.land(impact);
         const sp = Math.hypot(this.vx, this.vz);
         const slip = sp > 12 ? Math.abs(wrap(Math.atan2(this.vx, this.vz) - this.h)) : 0;
         if (this.flipT <= 0 && this.spinT <= 0 && (Math.abs(this.pitch) > S.tipAt || (slip > 0.9 && slip < 2.3))) this.flip();

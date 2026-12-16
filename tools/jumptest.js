@@ -4,6 +4,7 @@ import { CARS } from '../public/js/cars.js';
 import { MAPS, trackFor } from '../public/js/maps.js';
 import { CarSim } from '../public/js/physics.js';
 import { autopilot, trackPoint, gapAt, safeSpot, RUN_UP } from '../public/js/trackcore.js';
+const REAL = process.env.REAL === '1';       // REAL=1: the four-tyre driving
 
 const DT = 1 / 60; let bad = 0, n = 0;
 const check = (ok, what) => { n++; if (!ok) { bad++; console.log('  FAIL', what); } };
@@ -12,7 +13,7 @@ MAPS.forEach((M, mi) => {
   for (const g of T.gaps) {
     console.log(`== ${M.name}: gap of ${(g.b - g.a).toFixed(1)} at ${g.a.toFixed(0)}`);
     const go = (car, from, v, lane, drive) => {
-      const s = new CarSim(T, car.spec), i = from / T.spacing, p = trackPoint(T, i, lane); s.reset(p.x, p.z, p.h); s.vx = Math.sin(p.h) * v; s.vz = Math.cos(p.h) * v;
+      const s = new CarSim(T, car.spec, REAL), i = from / T.spacing, p = trackPoint(T, i, lane); s.reset(p.x, p.z, p.h); s.vx = Math.sin(p.h) * v; s.vz = Math.cos(p.h) * v;
       let land = null, lipV = 0, flips = 0, wasF = false, t = 0;
       for (; t < 14; t += DT) {
         const inp = autopilot(T, s.idx, s.x, s.z, s.h, s.vf, 0.8, lane, car.spec.ai); if (drive) drive(s, inp);
@@ -35,7 +36,7 @@ MAPS.forEach((M, mi) => {
     }
   }
   // put back from anywhere on the lap: always on the road, never in a gap
-  const s = new CarSim(T, CARS[0].spec);
+  const s = new CarSim(T, CARS[0].spec, REAL);
   for (let i = 0; i < T.n; i += 3) { const p = trackPoint(T, i, 0); s.reset(p.x, p.z, p.h); s.idx = i; s.recover(); check(!gapAt(T, s.idx) && s.y >= 0, `put back at ${(i * T.spacing).toFixed(0)}`); }
 });
 console.log(bad ? `${bad} problems in ${n} checks` : `all ${n} checks passed`); process.exit(bad ? 1 : 0);

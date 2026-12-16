@@ -11,7 +11,8 @@ const { CARS } = await import('../public/js/cars.js');
 const map = Number(process.argv[2]) || 0, car = Number(process.argv[3]) || 0;
 const { CarSim } = await import('../public/js/physics.js');
 const { ITEMS, SELF, cratePositions, crateAt, lapSpot, makeEnt, stepEnt, touches } = await import('../public/js/items.js');
-const T = trackFor(map), crates = cratePositions(T), sim = new CarSim(T, CARS[car].spec);
+const REAL = process.env.REAL === '1';       // REAL=1: the four-tyre driving
+const T = trackFor(map), crates = cratePositions(T), sim = new CarSim(T, CARS[car].spec, REAL);
 const ws = new WebSocket(`ws://localhost:${port}`);
 const send = o => ws.send(JSON.stringify(o));
 const only = process.argv[4] ? process.argv[4].split(',') : null;

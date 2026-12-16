@@ -120,6 +120,9 @@ input::placeholder { color: rgba(255, 247, 234, 0.35); }
 .vols label { display: grid; grid-template-columns: 104px 1fr; align-items: center; height: 34px; font-size: 14px; }
 .vols input { width: 100%; accent-color: var(--accent); }
 .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.seg.drive { grid-template-columns: 1fr 1fr; margin-top: 8px; }
+.seg.drive button { height: 34px; font-size: 13px; }
+.carpick .drivehint { margin: 6px 0 0; }
 .seg button { height: 42px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.07); font-weight: 700; font-size: 14px; }
 .seg button.on { background: var(--accent); color: #12301d; border-color: transparent; }
 

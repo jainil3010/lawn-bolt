@@ -2,6 +2,7 @@
 // graphics card, so a hundred people cost about as much as a few cars. Also used, undressed of movement, for shop dummies.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { canvasTex } from './worldutil.js';
 
 const HIP = 8.6, KNEE = 4.7, SHOULDER = 13.3, ELBOW = 10.6, TAU = Math.PI * 2;
 const SKIN = 0, TOP = 1, LOW = 2, HAIR = 3, SHOE = 4, TRIM = 5, DARK = 6, WHITE = 7;      // which colour a piece has
@@ -90,14 +91,23 @@ void bend(inout vec3 p, inout vec3 n) {
   }
 }
 vec3 dress() { float s = part.x; return s < 0.5 ? cSkin : s < 1.5 ? cTop : s < 2.5 ? cLow : s < 3.5 ? cHair : s < 4.5 ? mix(vec3(0.02), vec3(0.72), mood.z) : s < 5.5 ? mix(cTop, vec3(0.55, 0.33, 0.07), 0.65) : s < 6.5 ? vec3(0.018) : vec3(0.75); }
-varying vec3 vDress; varying float vFade;
+varying vec3 vDress, vAt; varying float vFade; varying vec2 vWeave;
 `;
 function cloth() {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.82, envMapIntensity: 0.9 });
   m.onBeforeCompile = sh => {
-    sh.vertexShader = BEND + sh.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normal, bent = position; bend(bent, objectNormal); vDress = dress(); vFade = mood.y;').replace('#include <begin_vertex>', 'vec3 transformed = bent;');
+    sh.vertexShader = BEND + sh.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normal, bent = position; bend(bent, objectNormal); vDress = dress(); vFade = mood.y; vAt = position; vWeave = vec2(part.x, mood.w);').replace('#include <begin_vertex>', 'vec3 transformed = bent;');
     // somebody right in front of the camera turns into a see-through pattern of dots
-    sh.fragmentShader = 'varying vec3 vDress; varying float vFade;\n' + sh.fragmentShader.replace('#include <color_fragment>', 'if (vFade > 0.01) { vec2 q = floor(mod(gl_FragCoord.xy, 4.0)); if (fract(dot(q, vec2(0.4375, 0.1875)) + 0.03) < vFade) discard; }\n diffuseColor.rgb *= vDress;');
+    sh.fragmentShader = 'varying vec3 vDress, vAt; varying float vFade; varying vec2 vWeave;\n' + sh.fragmentShader.replace('#include <color_fragment>', `if (vFade > 0.01) { vec2 q = floor(mod(gl_FragCoord.xy, 4.0)); if (fract(dot(q, vec2(0.4375, 0.1875)) + 0.03) < vFade) discard; }
+ diffuseColor.rgb *= vDress;
+      // checks, stripes or small flowers on some clothes, and soft folds
+      float cloth = step(0.5, vWeave.x) * step(vWeave.x, 2.5); if (cloth > 0.5) {
+        float a = atan(vAt.x, vAt.z) * 2.6, k = fract(vWeave.y * 7.0 + vWeave.x * 0.37), far = 1.0 - smoothstep(0.1, 0.45, fwidth(vAt.y * 2.2) + fwidth(vAt.x)); vec2 c = vec2(a, vAt.y) * 2.2;
+        float p = k < 0.22 ? (step(0.72, fract(c.x)) + step(0.72, fract(c.y))) * 0.5 : k < 0.36 ? step(0.6, fract(c.y * 0.8)) : k < 0.5 ? step(length(fract(c) - 0.5), 0.2) : 0.0;
+        diffuseColor.rgb = mix(diffuseColor.rgb, k < 0.22 ? diffuseColor.rgb * 0.35 : mix(vec3(0.75), diffuseColor.rgb * 0.4, step(0.4, dot(diffuseColor.rgb, vec3(0.33)))), p * 0.65 * far);
+        diffuseColor.rgb *= 0.86 + 0.14 * sin(vAt.y * 1.7 + sin(vAt.x * 2.3 + vAt.z * 1.9) * 1.8);
+      }
+      diffuseColor.rgb *= mix(0.72, 1.0, smoothstep(0.0, 5.0, vAt.y));`);
   };
   m.customProgramCacheKey = () => 'people'; return m;
 }
@@ -132,18 +142,21 @@ export class People {
     const sack = mergeGeometries([new THREE.BoxGeometry(2.3, 2.9, 0.95).translate(0, -2.6, 0), new THREE.TorusGeometry(0.62, 0.06, 4, 10, Math.PI).translate(0, -1.2, 0.4), new THREE.TorusGeometry(0.62, 0.06, 4, 10, Math.PI).translate(0, -1.2, -0.4)]);
     const n = list.length * 2; this.bags = new THREE.InstancedMesh(sack, new THREE.MeshStandardMaterial({ roughness: 0.6 }), n); this.phones = new THREE.InstancedMesh(new THREE.BoxGeometry(0.62, 1.3, 0.1), new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.2, emissive: 0x8fb8e8, emissiveIntensity: 0.5 }), list.length);
     for (const b of [this.bags, this.phones]) { b.castShadow = true; b.frustumCulled = false; b.count = 0; b.instanceMatrix.setUsage(THREE.DynamicDrawUsage); parent.add(b); }
+    // a soft dark spot at their feet, also when they are too far away for a real shadow
+    if (!under) { const soft = canvasTex(64, 64, g => { const l = g.createRadialGradient(32, 32, 0, 32, 32, 32); l.addColorStop(0, 'rgba(0,0,0,0.75)'); l.addColorStop(0.5, 'rgba(0,0,0,0.4)'); l.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = l; g.fillRect(0, 0, 64, 64); }); this.spots = new THREE.InstancedMesh(new THREE.PlaneGeometry(6, 5).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x07070a, map: soft, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -7 }), list.length); this.spots.frustumCulled = false; this.spots.renderOrder = 5; this.spots.count = 0; this.spots.instanceMatrix.setUsage(THREE.DynamicDrawUsage); parent.add(this.spots); }
     this.bags.setColorAt(0, new THREE.Color(1, 1, 1)); this.low = false;
   }
   draw(people, camera) {
-    const o = this.o, cx = camera.position.x, cz = camera.position.z, cy = camera.position.y, e = camera.matrixWorld.elements, l = Math.hypot(e[8], e[10]) || 1, fx = -e[8] / l, fz = -e[10] / l; let bags = 0, phones = 0;
+    const o = this.o, cx = camera.position.x, cz = camera.position.z, cy = camera.position.y, e = camera.matrixWorld.elements, l = Math.hypot(e[8], e[10]) || 1, fx = -e[8] / l, fz = -e[10] / l; let bags = 0, phones = 0, spots = 0;
     for (const { who, lods } of this.sets) {
       const n = [0, 0];
       for (const i of who) {
         const p = people[i], w = this.wear[i], dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz); if (dx * fx + dz * fz < -24) continue;
         const go = Math.min(1, Math.hypot(p.vx, p.vz) / 9), amt = p.sit ? 0 : go, q = lods[!this.low && d < 85 ? 0 : 1], k = q === lods[0] ? 0 : 1, j = n[k]++, step = p.walked / (15.5 * p.size) * TAU, hop = p.hop > 0 ? Math.min(1, p.hop * 4) : 0, s = p.size;
         o.position.set(p.x, p.sit ? (5.35 - HIP + 0.75) * s : Math.abs(Math.cos(step)) * 0.16 * amt + (p.hop > 0 ? Math.sin(Math.min(1, p.hop / 0.5) * Math.PI) * 1.1 : 0), p.z); o.rotation.set(0, p.h, 0); o.scale.setScalar(s); o.updateMatrix(); q.mesh.setMatrixAt(j, o.matrix);
-        const a = q.a, arm = p.bag === 2 ? 3 : p.phone && !p.sit ? 1 : p.bag ? 2 : 0; a.pose.setXYZW(j, step, p.kind === 3 ? amt * 0.45 : amt, p.sit ? 1 : 0, p.sit ? hop * 0.4 : hop); a.mood.setXYZW(j, arm, cy < 17 * s ? Math.max(0, Math.min(0.94, 1 - (d - 2.4) / 3.4)) : 0, p.hair > 0.5 ? 0.8 : 0.1, 0);
+        const a = q.a, arm = p.bag === 2 ? 3 : p.phone && !p.sit ? 1 : p.bag ? 2 : 0; a.pose.setXYZW(j, step, p.kind === 3 ? amt * 0.45 : amt, p.sit ? 1 : 0, p.sit ? hop * 0.4 : hop); a.mood.setXYZW(j, arm, cy < 17 * s ? Math.max(0, Math.min(0.94, 1 - (d - 2.4) / 3.4)) : 0, p.hair > 0.5 ? 0.8 : 0.1, p.top);
         w.top.toArray(a.cTop.array, j * 3); w.low.toArray(a.cLow.array, j * 3); w.skin.toArray(a.cSkin.array, j * 3); w.hair.toArray(a.cHair.array, j * 3);
+        if (this.spots) { o.position.set(p.x, 0.05, p.z); o.rotation.set(0, p.h, 0); o.scale.setScalar(s); o.updateMatrix(); this.spots.setMatrixAt(spots++, o.matrix); }
         if (d < 150 && !p.sit && (p.bag || arm === 1)) {
           const hand = (side, sw, len) => { const A = sw, y = (SHOULDER - Math.cos(A) * len), z = Math.sin(A) * len; o.position.set(side * 2.32, y, z); o.rotation.set(0, Math.PI / 2, 0); o.scale.setScalar(1); o.updateMatrix(); this.m.compose(_p.set(p.x, 0, p.z), _q.setFromAxisAngle(_y, p.h), _s.setScalar(s)).multiply(o.matrix); };
           const sw = Math.sin(step) * 0.1 * amt;
@@ -153,6 +166,7 @@ export class People {
       }
       lods.forEach((q, k) => { q.mesh.count = n[k]; if (q.twin) q.twin.count = n[k]; if (n[k]) { q.mesh.instanceMatrix.needsUpdate = true; for (const a of Object.values(q.a)) a.needsUpdate = true; } });
     }
+    if (this.spots) { this.spots.count = spots; this.spots.instanceMatrix.needsUpdate = true; }
     this.bags.count = bags; this.phones.count = phones; this.bags.instanceMatrix.needsUpdate = this.phones.instanceMatrix.needsUpdate = true; if (this.bags.instanceColor) this.bags.instanceColor.needsUpdate = true;
   }
 }

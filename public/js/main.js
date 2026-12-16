@@ -61,6 +61,7 @@ const assets = await loadAssets({
 // a whole number from the address bar (?car=2) or from last time
 const pick = (key, clamp) => clamp(parseInt(params.get(key) ?? store.get('lb_' + key, '0'), 10));
 const world = createWorld(renderer, assets, isMobile);
+await Promise.race([assets.need(MAPS[pick('map', clampMap)].place), new Promise(ok => setTimeout(ok, 20000))]);        // the towns have photos of their own
 let track = world.load(pick('map', clampMap)), crates = cratePositions(track);   // both change with the map, see useMap()
 const scene = world.scene;
 const camera = new THREE.PerspectiveCamera(60, 1, 0.5, 7000);
@@ -237,7 +238,7 @@ function useMap(i) {
   G.map = i; clearTimeout(mapTimer);
   if (i === world.map) { show($('building'), false); G.building = false; return; }
   $('building').querySelector('b').textContent = MAPS[i].name; show($('building'), true); G.building = true;
-  mapTimer = setTimeout(buildMap, 60);
+  mapTimer = setTimeout(() => Promise.race([assets.need(MAPS[i].place), new Promise(ok => setTimeout(ok, 20000))]).then(() => { if (G.map === i) buildMap(); }), 60);
 }
 function buildMap() {
   clearTimeout(mapTimer);
@@ -246,7 +247,9 @@ function buildMap() {
   itemFx.setTrack(track, crates); skids.clear(); buildMinimap(); audio.setMap(track.map);
   fillMall(); me.sim = newSim(); onPole();
   if (G.state === 'lobby') placeLobbyCars();
-  const mine = G.map, done = () => { if (mine === G.map) { G.building = false; last = performance.now(); show($('building'), false); } };
+  const mine = G.map, place = MAPS[mine].place; if (!assets.ready(place)) assets.need(place).then(() => { if (world.map === mine) world.newSky(); });      // started before its pictures were here
+  world.sunlit();
+  const done = () => { if (mine === G.map) { G.building = false; last = performance.now(); show($('building'), false); } };
   if (useBloom && composer) renderer.setRenderTarget(composer.sceneRT);
   const shaders = renderer.compileAsync(scene, camera).catch(() => {}); renderer.setRenderTarget(null);
   Promise.race([shaders, new Promise(ok => setTimeout(ok, 5000))]).then(done);
@@ -578,7 +581,7 @@ function enterSpectate() {
 
 function startCountdown(m) {
   if (m.map !== world.map) { useMap(m.map); buildMap(); }       // no time for the notice: the lights are about to go
-  G.laps = m.laps; G.results = []; G.resultsDone = false; G.countdownEnd = G.peopleAt = performance.now() + m.ms; G.ouch = G.crash = 0;
+  world.sunlit(); G.laps = m.laps; G.results = []; G.resultsDone = false; G.countdownEnd = G.peopleAt = performance.now() + m.ms; G.ouch = G.crash = 0;
   G.lapsDone = 0; G.bestLap = null; G.finishTime = null; G.countShown = null;
   resetItems();
   const slot = m.grid.indexOf(G.myId);

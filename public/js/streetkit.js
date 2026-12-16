@@ -4,23 +4,26 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvasTex, plain } from './worldutil.js';
 import { slab, rod, pipe } from './carkit.js';
+import { walled } from './wear.js';
 
 const TAU = Math.PI * 2;
 export const BAY = 28, STOREY = 32, SHOP = 34;                       // one window wide, one floor high, the shop floor
 
 // ---------- collecting shapes ----------
 // Painted shapes go into a few big meshes: one per finish and per part of town, so what you cannot see is not drawn.
-const FINISH = { matt: [0.88, 0], gloss: [0.32, 0.05], metal: [0.35, 0.8], lamp: [0.5, 0] };
+// matt is paint and plaster, stone is the old stone of the big buildings, soft is cloth, skin and fruit
+const FINISH = { matt: [0.9, 0], stone: [0.92, 0], soft: [0.88, 0], gloss: [0.32, 0.05], metal: [0.35, 0.8], lamp: [0.5, 0] };
 export class Bag {
-  constructor(scene) { this.scene = scene; this.lots = new Map(); this.small = []; this.c = new THREE.Color(); }
+  constructor(scene, looks = {}) { this.scene = scene; this.looks = looks; this.lots = new Map(); this.small = []; this.c = new THREE.Color(); }
   put(geo, hex, finish = 'matt', matrix = null) {
     const g = plain(geo, true), a = g.attributes.color, uv = g.attributes.uv; this.c.set(hex); for (let i = 0; i < a.count; i++) a.setXYZ(i, a.getX(i) * this.c.r, a.getY(i) * this.c.g, a.getZ(i) * this.c.b); uv.array.fill(0);
     // small things (a rail, a fruit, a pot) are kept apart: from far away they are left out
     if (matrix) g.applyMatrix4(matrix); g.computeBoundingBox(); const b = g.boundingBox, small = Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z) < 9, cell = small ? 170 : 300, key = finish + small + Math.round((b.min.x + b.max.x) / 2 / cell) + '_' + Math.round((b.min.z + b.max.z) / 2 / cell); if (!this.lots.has(key)) this.lots.set(key, { finish, small, list: [] }); this.lots.get(key).list.push(g);
   }
   build() {
-    const mats = {}; for (const [k, [r, m]] of Object.entries(FINISH)) mats[k] = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: r, metalness: m, side: k === 'matt' ? THREE.DoubleSide : THREE.FrontSide }); mats.lamp = new THREE.MeshBasicMaterial({ vertexColors: true });
-    for (const { finish, small, list } of this.lots.values()) { const m = new THREE.Mesh(mergeGeometries(list), mats[finish]); m.castShadow = finish !== 'lamp'; m.receiveShadow = finish !== 'lamp'; this.scene.add(m); if (small) { m.geometry.computeBoundingSphere(); this.small.push(m); } } this.lots.clear();
+    const mats = {}; for (const [k, [r, m]] of Object.entries(FINISH)) mats[k] = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: r, metalness: m, side: k === 'matt' || k === 'soft' ? THREE.DoubleSide : THREE.FrontSide }); mats.lamp = new THREE.MeshBasicMaterial({ vertexColors: true });
+    for (const k in this.looks) this.looks[k](mats[k]); mats.little = mats.matt; if (this.looks.matt) { mats.little = mats.soft; }
+    for (const { finish, small, list } of this.lots.values()) { const m = new THREE.Mesh(mergeGeometries(list), small && finish === 'matt' ? mats.little : mats[finish]); m.castShadow = finish !== 'lamp'; m.receiveShadow = finish !== 'lamp'; this.scene.add(m); if (small) { m.geometry.computeBoundingSphere(); this.small.push(m); } } this.lots.clear();
   }
   // leave out the small things further away than `far`
   near(camera, far) { const p = camera.position; for (const m of this.small) { const s = m.geometry.boundingSphere, c = s.center; m.visible = Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z) < far + s.radius; } }
@@ -78,7 +81,7 @@ function frontPicture(bump) {
 }
 // ---------- what you see inside the shops, and a closed shutter ----------
 const WARE = { cloth: 0, snack: 1, books: 2, sweets: 3, tools: 4, kites: 5, shut: 6, shut2: 7, pots: 8, phone: 9, tailor: 10, dark: 11 };
-function warePicture(g, W, H) {
+function warePicture(g, W, H, shutter) {
   const S = W / 4; let sd = 5; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647, R = (a, b) => a + rnd() * (b - a), pick = l => l[Math.floor(rnd() * l.length)], hues = ['#c2334d', '#e08a1e', '#1c7d74', '#1f4f9c', '#6a2f86', '#d9b020', '#2e7a3a', '#e7e2d6', '#23262b', '#d2452d', '#e9a7b5', '#1a98a6'];
   const cell = (n, back, f) => { const i = WARE[n]; g.save(); g.translate(i % 4 * S, Math.floor(i / 4) * S); g.beginPath(); g.rect(0, 0, S, S); g.clip(); g.scale(S / 100, S / 100); g.fillStyle = back; g.fillRect(0, 0, 100, 100); f(); if (n.slice(0, 4) !== 'shut') { const l = g.createLinearGradient(0, 0, 0, 100); l.addColorStop(0, 'rgba(255,236,190,0.34)'); l.addColorStop(0.35, 'rgba(255,236,190,0)'); l.addColorStop(1, 'rgba(0,0,0,0.45)'); g.fillStyle = l; g.fillRect(0, 0, 100, 100); } g.restore(); };
   const board = y => { g.fillStyle = '#3b2817'; g.fillRect(0, y, 100, 1.8); g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillRect(0, y + 1.8, 100, 2); }, box = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); g.fillStyle = 'rgba(255,255,255,0.2)'; g.fillRect(x, y, w * 0.2, h); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x + w * 0.86, y, w * 0.14, h); };
@@ -88,7 +91,7 @@ function warePicture(g, W, H) {
   cell('sweets', '#f1dfb9', () => { for (const y of [6, 30, 54]) { for (let x = 2; x < 98; x += 12) { const c = pick(['#f3b53a', '#fbf3df', '#d9772a', '#e98ba0', '#9cbf5a', '#8c4a24']); for (let j = 0; j < 3; j++) for (let k = 0; k < 4 - j; k++) { g.fillStyle = c; g.beginPath(); g.arc(x + 2 + k * 2.5 + j * 1.25, y + 17 - j * 2.6, 1.5, 0, TAU); g.fill(); } g.fillStyle = '#c9ced0'; g.fillRect(x, y + 18, 11, 1.6); } board(y + 20); } g.fillStyle = '#8f2036'; g.fillRect(0, 80, 100, 20); g.fillStyle = '#f0c65a'; for (let x = 3; x < 100; x += 8) { g.beginPath(); g.arc(x, 88, 2.2, 0, TAU); g.fill(); } });
   cell('tools', '#8d949a', () => { for (let y = 5; y < 60; y += 13) for (let x = 3; x < 96; x += 9) { g.strokeStyle = pick(['#2b2d30', '#c8321f', '#d9b020', '#e9ecee', '#6b4a2e']); g.lineWidth = 1.5; g.beginPath(); if (rnd() < 0.4) g.arc(x + 4, y + 5, 3.4, 0, TAU); else { g.moveTo(x + 4, y); g.lineTo(x + 4, y + 10); g.moveTo(x + 1.5, y + 1.5); g.lineTo(x + 6.5, y + 1.5); } g.stroke(); } for (let x = 2; x < 96; x += 14) for (let k = 0; k < 3; k++) box(x, 64 + k * 12, 12, 10.6, pick(['#1f4f9c', '#c8321f', '#e7e2d6', '#d9b020', '#2e7a3a'])); });
   cell('kites', '#f4ead0', () => { for (let y = 12; y < 96; y += 21) for (let x = 10; x < 98; x += 19) { const a = pick(hues), b = pick(hues), q = (p, c) => { g.fillStyle = c; g.beginPath(); for (const [u, v] of p) g.lineTo(x + u, y + v); g.fill(); }; q([[0, -10], [9, 0], [0, 10], [-9, 0]], a); q([[0, -10], [9, 0], [0, 0]], b); q([[0, 10], [-9, 0], [0, 0]], b); q([[0, 10], [3, 13.5], [-3, 13.5]], a); g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 0.4; g.beginPath(); g.moveTo(x, y - 10); g.lineTo(x, y + 10); g.stroke(); } });
-  for (const [n, c, t] of [['shut', '#7f8f96', 'CLOSED'], ['shut2', '#3f7a8c', 'NO PARKING']]) cell(n, c, () => { for (let y = 0; y < 100; y += 3.4) { g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(0, y, 100, 1.1); g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(0, y + 1.3, 100, 0.8); } g.fillStyle = 'rgba(94,62,36,0.3)'; for (let k = 0; k < 9; k++) g.fillRect(R(0, 96), R(40, 90), R(1, 6), R(6, 40)); g.fillStyle = '#f3ecd8'; g.font = '800 11px "Trebuchet MS", sans-serif'; g.textAlign = 'center'; g.fillText(t, 50, 56); g.fillStyle = '#2a2c2e'; g.fillRect(0, 95, 100, 5); });
+  for (const [n, c, t] of [['shut', '#7f8f96', 'CLOSED'], ['shut2', '#3f7a8c', 'NO PARKING']]) cell(n, c, () => { if (shutter) { g.globalCompositeOperation = 'multiply'; g.save(); g.scale(1, -1); for (let k = 0; k < 4; k++) g.drawImage(shutter, 0, 0, shutter.width, shutter.height / 1, (k % 2) * 50, -50 - (k > 1) * 50, 50, 50); g.restore(); g.globalCompositeOperation = 'source-over'; } else for (let y = 0; y < 100; y += 3.4) { g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(0, y, 100, 1.1); g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(0, y + 1.3, 100, 0.8); } g.fillStyle = 'rgba(94,62,36,0.3)'; for (let k = 0; k < 9; k++) g.fillRect(R(0, 96), R(40, 90), R(1, 6), R(6, 40)); g.fillStyle = '#f3ecd8'; g.font = '800 11px "Trebuchet MS", sans-serif'; g.textAlign = 'center'; g.fillText(t, 50, 56); g.fillStyle = '#2a2c2e'; g.fillRect(0, 95, 100, 5); });
   cell('pots', '#cdb48c', () => { for (const y of [8, 38, 68]) { for (let x = 8; x < 96; x += 15) { g.fillStyle = pick(['#c9cdd0', '#d9a441', '#b5603a', '#c9cdd0', '#8a4b2d']); g.beginPath(); g.ellipse(x, y + 14, 6.4, 7.4, 0, 0, TAU); g.fill(); g.fillRect(x - 3.6, y + 3, 7.2, 5); g.fillStyle = 'rgba(255,255,255,0.45)'; g.fillRect(x - 3.4, y + 9, 1.4, 8); } board(y + 21); } });
   cell('phone', '#10233f', () => { for (const y of [6, 34]) { for (let x = 4; x < 94; x += 12) { box(x, y, 9, 20, '#0b0c0e'); const l = g.createLinearGradient(x, y, x + 9, y + 20); l.addColorStop(0, pick(hues)); l.addColorStop(1, '#dff2ff'); g.fillStyle = l; g.fillRect(x + 0.8, y + 1.4, 7.4, 16.6); } board(y + 22); } g.fillStyle = '#dfe6ea'; g.fillRect(0, 66, 100, 34); g.fillStyle = '#f2c01c'; g.fillRect(0, 66, 100, 3); for (let x = 5; x < 95; x += 10) box(x, 74, 7, 9, pick(hues)); });
   cell('tailor', '#d8c8a6', () => { for (let x = 4; x < 94; x += 13) { const c = pick(hues); g.fillStyle = c; g.beginPath(); for (const [u, v] of [[3, 0], [8, 0], [11, 4], [9, 8], [9, 34], [2, 34], [2, 8], [0, 4]]) g.lineTo(x + u, 8 + v); g.fill(); g.fillStyle = 'rgba(0,0,0,0.2)'; g.fillRect(x + 5, 10, 0.7, 30); } board(46); g.fillStyle = '#6b4a2e'; g.fillRect(6, 72, 88, 5); g.fillRect(10, 77, 4, 23); g.fillRect(86, 77, 4, 23); g.fillStyle = '#17181a'; g.fillRect(40, 58, 20, 5); g.fillRect(54, 58, 7, 14); g.beginPath(); g.arc(63, 62, 4, 0, TAU); g.fill(); });
@@ -102,7 +105,7 @@ export const NAMES = {
 const signPicture = names => (g, W, H) => { const w = W / 2, h = H / 6; names.forEach(([a, b, back, ink], i) => { g.save(); g.translate(i % 2 * w, Math.floor(i / 2) * h); g.beginPath(); g.rect(0, 0, w, h); g.clip(); g.fillStyle = back; g.fillRect(0, 0, w, h); const l = g.createLinearGradient(0, 0, 0, h); l.addColorStop(0, 'rgba(255,255,255,0.14)'); l.addColorStop(1, 'rgba(0,0,0,0.16)'); g.fillStyle = l; g.fillRect(0, 0, w, h); g.strokeStyle = ink; g.lineWidth = h * 0.025; g.strokeRect(h * 0.07, h * 0.07, w - h * 0.14, h - h * 0.14); g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle'; const up = a === a.toUpperCase(); g.font = up ? `900 ${h * 0.4}px "Arial Narrow", "Trebuchet MS", sans-serif` : `italic 800 ${h * 0.42}px Georgia, serif`; g.fillText(a, w / 2, h * 0.37, w * 0.88); g.font = `700 ${h * 0.27}px "Nirmala UI", "Noto Sans Devanagari", "Noto Sans Gujarati", sans-serif`; g.fillText(b, w / 2, h * 0.75, w * 0.7); g.restore(); }); };
 
 // ---------- houses ----------
-export function makeHouses({ bag, rnd, city, low, aniso = 8 }) {
+export function makeHouses({ bag, rnd, city, low, aniso = 8, shutter, wall }) {
   const fronts = new Sheet(4, 4), wares = new Sheet(4, 3), signs = new Sheet(2, 6), names = NAMES[city], pick = l => l[Math.floor(rnd() * l.length)], span = (a, b) => a + rnd() * (b - a), q = low ? 0.5 : 1;
   const TINTS = { old: [0xd8c39a, 0xc9ad82, 0xbfb19a, 0xd9b98c, 0xb39a7c, 0xcfc7b4], deco: [0xf2e6c4, 0xd9e6dc, 0xf3d9c6, 0xcfe0ea, 0xf4efe0, 0xeecf9c, 0xe6d5e0], pol: [0xe9cf9c, 0xd9e2c8, 0xf0d9c0, 0xbfd8da, 0xe8c28e, 0xf1ead6, 0xd7b7a4] }, SET = { old: [1, 1, 2, 2, 3, 4, 5], deco: [6, 6, 7, 7, 8, 9, 10, 10], pol: [11, 12, 12, 13, 14, 14, 15] };
   const AWN = [[0xc8321f, 0xf2ead8], [0x1c7d74, 0xf2ead8], [0x1f4f9c, 0xf2ead8], [0xe08a1e, 0x7a1f1a], [0x3d6a3a, 0xf0d48a]];
@@ -147,20 +150,10 @@ export function makeHouses({ bag, rnd, city, low, aniso = 8 }) {
     let s = 0; for (const w of list) { const k = (s + w / 2) / L, x = x0 + (x1 - x0) * k, z = z0 + (z1 - z0) * k; s += w; if (skip(x, z, w)) continue; house(new THREE.Matrix4().makeRotationY(ry).setPosition(x, 0, z), w, Math.floor(span(floors[0], floors[1] + 0.99)), style, { shops, deep }); }
   };
   const finish = scene => {
-    const tex = (n, f, w, h) => canvasTex(w * q, h * q, f, { aniso }), map = tex('front', frontPicture(false), 2048, 2048), bump = canvasTex(1024 * q, 1024 * q, frontPicture(true), { aniso }); bump.colorSpace = THREE.NoColorSpace; fronts.mesh(scene, new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: 5, vertexColors: true, roughness: 0.82 }));
-    const wm = tex('ware', warePicture, 2048, 1536); wares.mesh(scene, new THREE.MeshStandardMaterial({ map: wm, emissiveMap: wm, emissive: 0xffe2b4, emissiveIntensity: 0.55, roughness: 0.8, vertexColors: true })); signs.mesh(scene, new THREE.MeshStandardMaterial({ map: tex('sign', signPicture(names), 2048, 1536), roughness: 0.55, vertexColors: true }));
+    const tex = (n, f, w, h) => canvasTex(w * q, h * q, f, { aniso }), map = tex('front', frontPicture(false), 2048, 2048), bump = canvasTex(1024 * q, 1024 * q, frontPicture(true), { aniso }); bump.colorSpace = THREE.NoColorSpace; fronts.mesh(scene, wall(new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: 5, vertexColors: true, roughness: 0.86 }), 0.8));
+    const wm = tex('ware', (g, w, h) => warePicture(g, w, h, shutter), 2048, 1536); wares.mesh(scene, new THREE.MeshStandardMaterial({ map: wm, emissiveMap: wm, emissive: 0xffe2b4, emissiveIntensity: 0.55, roughness: 0.8, vertexColors: true })); signs.mesh(scene, wall(new THREE.MeshStandardMaterial({ map: tex('sign', signPicture(names), 2048, 1536), roughness: 0.6, vertexColors: true }), 0.35));
   };
   return { house, row, finish, signs, wares, fronts };
-}
-
-// ---------- the sky: painted, with soft clouds, and a hazy horizon ----------
-export function streetSky({ top, mid, low, ground, cloud, sun, sunDir, mobile }) {
-  const W = mobile ? 1024 : 2048, H = W / 2, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), l = g.createLinearGradient(0, 0, 0, H); for (const [t, k] of [[0, top], [0.3, mid], [0.46, low], [0.5, low], [0.515, ground], [1, ground]]) l.addColorStop(t, k); g.fillStyle = l; g.fillRect(0, 0, W, H);
-  let sd = 77; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
-  for (let k = 0; k < 46; k++) { const x = rnd() * W, t = 0.16 + rnd() * 0.27, y = t * H, s = H * (0.02 + (0.46 - t) * 0.22) * (0.6 + rnd()); for (let j = 0; j < 26; j++) { const px = x + (rnd() - 0.5) * s * 7, py = y + (rnd() - 0.6) * s * 0.9, r = s * (0.3 + rnd() * 0.8); for (const o of [0, W, -W]) { const q = g.createRadialGradient(px + o, py, 0, px + o, py, r); q.addColorStop(0, `rgba(${cloud},${0.05 + rnd() * 0.09})`); q.addColorStop(1, `rgba(${cloud},0)`); g.fillStyle = q; g.fillRect(px + o - r, py - r * 0.6, r * 2, r * 1.2); } } }
-  const d = new THREE.Vector3(...sunDir).normalize(), u = Math.atan2(d.z, d.x) / TAU + 0.5, y = (0.5 - Math.asin(d.y) / Math.PI) * H; g.globalCompositeOperation = 'screen';
-  for (const o of [-1, 0, 1]) for (const [R, k] of [[0.2, `rgba(${sun},0.4)`], [0.06, `rgba(${sun},0.6)`], [0.014, 'rgba(255,255,245,1)']]) { const x = (u + o) * W, r = g.createRadialGradient(x, y, 0, x, y, R * W); r.addColorStop(0, k); r.addColorStop(1, `rgba(${sun},0)`); g.fillStyle = r; g.fillRect(0, 0, W, H); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.mapping = THREE.EquirectangularReflectionMapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; return t;
 }
 
 // ---------- things that stand about ----------
@@ -205,7 +198,7 @@ export function furnish({ bag, rnd, plan, sheet, city }) {
   };
   for (const q of plan.solids) {
     const f = make[q.kind]; if (!f) continue;
-    const h = q.face ?? q.way ?? (q.kind === 'cow' ? (q.w > q.d ? Math.PI / 2 : 0) : q.kind === 'barrier' ? (q.d > q.w ? Math.PI / 2 : 0) : 0), m = T4(q.x, q.z, h); f(q, (g, c, k) => bag.put(g, c, k, m));
+    const h = q.face ?? q.way ?? (q.kind === 'cow' ? (q.w > q.d ? Math.PI / 2 : 0) : q.kind === 'barrier' ? (q.d > q.w ? Math.PI / 2 : 0) : 0), m = T4(q.x, q.z, h); f(q, (g, c, k) => bag.put(g, c, k || (['cow', 'stall', 'table', 'handcart'].includes(q.kind) ? 'soft' : 'matt'), m));
   }
   // benches: a car fits under the seat, between the two feet
   for (const [x, z, way, face = 1] of plan.benches) { const m = T4(x, z, way ? (face > 0 ? 0 : Math.PI) : face * Math.PI / 2), P = (g, c, k) => bag.put(g, c, k, m); for (const s of [1, -1]) { P(new THREE.BoxGeometry(2.2, 4.4, 6).translate(s * 9, 2.2, 0), 0x9a978c); P(rod([s * 9, 4, -2.4], [s * 9, 10, -4], 0.4, 6), 0x2c3738, 'gloss'); } for (let k = 0; k < 4; k++) P(new THREE.BoxGeometry(23, 0.5, 1.3).translate(0, 4.8, -2 + k * 1.5), 0x2f6f5e); for (let k = 0; k < 3; k++) P(new THREE.BoxGeometry(23, 1.2, 0.4).rotateX(-0.22).translate(0, 6.4 + k * 1.6, -3 - k * 0.4), 0x2f6f5e); }

@@ -11,7 +11,7 @@ import { buildWorkshop } from './workshop.js';
 import { buildPond } from './pond.js';
 import { buildMall } from './mall.js';
 import { buildCity } from './city.js';
-import { streetSky } from './streetkit.js';
+import { bakeShade, noShade, sunlit } from './wear.js';
 
 const BUILD = { garden: buildGarden, vegpatch: buildVegPatch, workshop: buildWorkshop, pond: buildPond, mall: buildMall, mumbai: buildCity, ahmedabad: buildCity };
 
@@ -34,13 +34,13 @@ export function createWorld(renderer, assets, mobile = false) {
     const look = PLACES[name], pmrem = new THREE.PMREMGenerator(renderer); let back, env;
     if (look.sky === 'room') { back = new THREE.Color(0x1c1c1b); env = pmrem.fromScene(roomLight(), 0.02).texture; }
     else if (look.sky === 'mall') { back = new THREE.Color(0x8f8a80); env = pmrem.fromScene(mallLight(), 0.015).texture; }
-    else if (look.paint) { back = streetSky({ ...look.paint, sunDir: look.sunDir, mobile }); env = pmrem.fromEquirectangular(back).texture; }
+    else if (assets.skies[look.sky]) { back = assets.skies[look.sky]; env = pmrem.fromEquirectangular(back).texture; }
     else {
       // a photo of a real garden, all the way round. Its own sun was taken out of the picture, because only `sun` can cast shadows
       back = look.sky === 'evening' ? eveningSky(assets.sky, new THREE.Vector3(...look.sunDir).normalize(), mobile) : assets.sky;
       env = pmrem.fromEquirectangular(back).texture;
     }
-    pmrem.dispose(); airs.set(name, { back, env }); return airs.get(name);
+    pmrem.dispose(); const air = { back, env }; if (assets.ready(name)) airs.set(name, air); return air;       // a stand-in is not kept
   };
 
   // ----- putting a map up and taking it down
@@ -75,10 +75,19 @@ export function createWorld(renderer, assets, mobile = false) {
     scene.fog = new THREE.Fog(look.fog.color, look.fog.near, look.fog.far);
     renderer.toneMappingExposure = look.exposure;
     root = new THREE.Group(); scene.add(root);
-    BUILD[place]({ scene: root, track, world, rnd: mulberry(20261215 + i), assets });
+    // the photo skies of the towns have their sun in the middle of the picture: turn it to where the light comes from
+    const turn = assets.skies[look.sky] ? -Math.atan2(sunDir.z, sunDir.x) : 0; scene.backgroundRotation.set(0, turn, 0); scene.environmentRotation.set(0, turn, 0);
+    noShade(); BUILD[place]({ scene: root, track, world, rnd: mulberry(20261215 + i), assets });
+    world.town = !!assets.skies[look.sky]; if (world.town) { bakeShade(renderer, root, sunDir, track.floor.X + 30, track.floor.Z + 30, mobile ? 2048 : 4096); sunlit(scene); }
     if (q) world.setQuality(q);
     return track;
   };
+
+  // cars, people and traffic that came in later get the shade of the town too
+  world.sunlit = () => { if (world.town) sunlit(scene); };
+  // the pictures arrived after the town had been put up
+  world.newSky = () => { const air = airOf(track_()), l = look; scene.background = air.back; scene.environment = air.env; scene.backgroundIntensity = l.brightness; };
+  const track_ = () => world.track.map.place;
 
   // ----- every frame
   const _t = new THREE.Vector3();

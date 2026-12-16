@@ -9,7 +9,7 @@ import { VEHICLES } from './traffic.js';
 
 const TAU = Math.PI * 2;
 // what a part is made of: [takes the paint colour, roughness, metal, glow (1 tail light, 2 headlight)]
-const COAT = [1, 0.28, 0.1, 0], GLASS = [0, 0.06, 0.2, 0], RUBBER = [0, 0.9, 0, 0], CHROME = [0, 0.2, 0.9, 0], PLASTIC = [0, 0.6, 0, 0], CANVAS = [0, 0.85, 0, 0], TAIL = [0, 0.25, 0, 1], HEAD = [0, 0.12, 0.1, 2], MATT = [0, 0.75, 0, 0], GLOSS = [0, 0.3, 0.1, 0];
+const COAT = [1, 0.2, 0.08, 0], GLASS = [0, 0.06, 0.2, 0], RUBBER = [0, 0.9, 0, 0], CHROME = [0, 0.2, 0.9, 0], PLASTIC = [0, 0.6, 0, 0], CANVAS = [0, 0.85, 0, 0], TAIL = [0, 0.25, 0, 1], HEAD = [0, 0.12, 0.1, 2], MATT = [0, 0.75, 0, 0], GLOSS = [0, 0.3, 0.1, 0];
 
 // ---------- lettering: number plates, signs, painted boards ----------
 // The numbers are made up: no state gives out plates with district 00.
@@ -54,7 +54,8 @@ function hull(rows, caps = true, crease = 0.55) {
   if (caps) for (const r of [0, rows.length - 1]) { const o = r * m; for (let i = 0; i < n - 1; i++) { const a = o + i, b = o + i + 1, c = o + m - 1 - i, d = o + m - 2 - i; if (r) idx.push(a, b, d, a, d, c); else idx.push(a, d, b, a, c, d); } }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); return toCreasedNormals(g, crease);
 }
-const arch = (r, w, x, y, z, s) => new THREE.CylinderGeometry(r, r, w, 22, 1, false, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).rotateY(Math.PI / 2).translate(x, y, z).scale(s, 1, 1);
+// the dark opening above a wheel: just proud of the side, and the wheel a little further out
+const arch = (r, w, x, y, z, s) => new THREE.CylinderGeometry(r, r, w, 22, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).rotateY(Math.PI / 2).translate(x, y, z).scale(s, 1, 1);
 
 // A car: lower body, glass, roof and posts. o: its numbers, all in units of 10 cm
 function carShape(T, o) {
@@ -74,7 +75,7 @@ function carShape(T, o) {
     for (const z of [cowl - 10.2, mid - 7.2]) S.put(slab(0.3, 0.45, 1.5, 0.1, s * w * 1.0, belt - 1.9, z), o.trim ?? 0x202224, o.trim ? CHROME : PLASTIC);
     S.put(box(0.28, 0.5, T.base - T.wheel[0] * 2.5, s * w * 1.005, (belt + sill) / 2 - 0.4, 0), o.trim ?? 0x1c1d1f, o.trim ? CHROME : PLASTIC); S.put(box(0.6, 0.8, T.base - T.wheel[0] * 2.4, s * w * 0.95, sill + 0.5, 0), 0x18191a, MATT);
     S.put(slab(1.1, 1.2, 1.5, 0.3, s * (w + 0.75), belt + 0.75, cowl - 2.6), o.mirror ?? 0x1a1b1c, PLASTIC); S.put(rod([s * w * 0.9, belt, cowl - 2.4], [s * (w + 0.6), belt + 0.5, cowl - 2.5], 0.14, 5), 0x1a1b1c);
-    for (const e of [1, -1]) S.put(arch(T.wheel[0] + 0.75, 1.9, w - 0.78, T.wheel[0] - 0.1, e * T.base / 2, s), 0x08080a, MATT);
+    for (const e of [1, -1]) S.put(arch(T.wheel[0] + 0.6, 0.5, w - 0.18, T.wheel[0] - 0.1, e * T.base / 2, s), 0x08080a, MATT);
     // lights
     if (o.round) { S.put(new THREE.CylinderGeometry(1.5, 1.5, 0.7, 20).rotateX(Math.PI / 2).translate(s * w * 0.66, nose - 1.9, L - 0.7), 0xc9cdd0, CHROME); S.put(new THREE.SphereGeometry(1.28, 16, 8, 0, TAU, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(1, 1, 0.5).translate(s * w * 0.66, nose - 1.9, L - 0.4), 0xfff6e0, HEAD); S.put(slab(1.7, 0.8, 0.5, 0.2, s * w * 0.7, nose - 4.1, L - 0.35), 0xff8a1e, GLOSS); }
     else { S.put(slab(3.4, 1.6, 1.8, 0.5, s * w * 0.68, nose - 1.5, L - 1.4), 0xf3f4f2, HEAD); S.put(slab(1.2, 0.7, 0.4, 0.2, s * w * 0.62, sill + 1.9, L - 0.2), 0xfff0cc, HEAD); }
@@ -114,7 +115,7 @@ const MAKE = {
     const hood = (z, y, k = 1) => ({ z, p: [[w * 0.985 * k, y - 2.6], [w * 0.96 * k, y - 0.9], [w * 0.7 * k, y], [0, y + 0.35]] }); S.put(hull([hood(-L + 0.6, 14.4, 0.94), hood(-L + 2.2, 16.2), hood(0, 17), hood(7, 16.6, 0.97), hood(8.4, 15.6, 0.9)], false), yel, CANVAS); S.put(hull([hood(-L + 0.7, 14.2, 0.92), hood(-L + 2.2, 16), hood(0, 16.8), hood(8.2, 15.4, 0.89)], false).scale(0.985, 0.995, 0.99).scale(-1, 1, 1), 0x3a3226, CANVAS);
     S.put(hull([{ z: -L + 0.4, p: [[w * 0.9, 9], [w * 0.92, 12], [w * 0.7, 14.2], [0, 14.6]] }, { z: -L + 0.9, p: [[w * 0.9, 9], [w * 0.92, 12], [w * 0.7, 14.3], [0, 14.7]] }]), yel, CANVAS); S.put(slab(6.2, 2.3, 0.3, 0.4, 0, 12, -L + 0.3), 0x0d1418, GLASS);
     S.put(hull([{ z: 8.5, lean: -0.12, p: [[w * 0.8, 9.4], [w * 0.82, 13], [w * 0.74, 15.2], [0, 15.5]] }, { z: 8.75, lean: -0.12, p: [[w * 0.8, 9.4], [w * 0.82, 13], [w * 0.74, 15.2], [0, 15.5]] }]), 0x18252b, GLASS);
-    S.both(s => { S.put(rod([s * w * 0.84, 9.2, 7.7], [s * w * 0.86, 15, 7], 0.28, 6), 0x1a1b1c, PLASTIC); S.put(rod([s * w * 0.95, 9.2, -1.5], [s * w * 0.96, 15, -1.4], 0.28, 6), 0x1a1b1c, PLASTIC); S.put(rod([s * 1.2, 9.6, 7.3], [s * 3.2, 9.8, 6.4], 0.24, 6), 0x1a1b1c); S.put(slab(1.1, 1.5, 0.3, 0.2, s * (w + 0.4), 11.4, 8), 0x1a1b1c); S.put(slab(1.7, 1.3, 0.5, 0.2, s * w * 0.74, 6.6, -L + 0.2), 0xc01414, TAIL); S.put(slab(1.1, 0.7, 0.4, 0.15, s * w * 0.7, 8.2, 8.8), 0xff8a1e, GLOSS); S.put(arch(T.wheel[0] + 0.5, 1.2, w - 0.45, T.wheel[0], -T.base / 2, s), 0x08080a, MATT); S.put(rod([s * w * 0.93, 7, -1.2], [s * w * 0.93, 3.2, 6.6], 0.2, 5), 0xc9cdd0, CHROME); });
+    S.both(s => { S.put(rod([s * w * 0.84, 9.2, 7.7], [s * w * 0.86, 15, 7], 0.28, 6), 0x1a1b1c, PLASTIC); S.put(rod([s * w * 0.95, 9.2, -1.5], [s * w * 0.96, 15, -1.4], 0.28, 6), 0x1a1b1c, PLASTIC); S.put(rod([s * 1.2, 9.6, 7.3], [s * 3.2, 9.8, 6.4], 0.24, 6), 0x1a1b1c); S.put(slab(1.1, 1.5, 0.3, 0.2, s * (w + 0.4), 11.4, 8), 0x1a1b1c); S.put(slab(1.7, 1.3, 0.5, 0.2, s * w * 0.74, 6.6, -L + 0.2), 0xc01414, TAIL); S.put(slab(1.1, 0.7, 0.4, 0.15, s * w * 0.7, 8.2, 8.8), 0xff8a1e, GLOSS); S.put(arch(T.wheel[0] + 0.5, 0.5, w - 0.18, T.wheel[0], -T.base / 2, s), 0x08080a, MATT); S.put(rod([s * w * 0.93, 7, -1.2], [s * w * 0.93, 3.2, 6.6], 0.2, 5), 0xc9cdd0, CHROME); });
     S.put(slab(T.W * 0.8, 1.5, 4.6, 0.5, 0, 6.3, -6.5), 0x22242c, CANVAS); S.put(slab(T.W * 0.82, 5, 1.2, 0.5, 0, 9.4, -9.4), 0x22242c, CANVAS); S.put(slab(T.W * 0.6, 1.3, 3.4, 0.5, 0, 6, 1.4), 0x22242c, CANVAS); S.put(box(T.W * 0.6, 2.8, 2.4, 0, 4.2, 1.4), green, GLOSS);
     person(S, 0, 6.2, 1.6, { shirt: 0x9a8a62, reach: [1.4, 3.5, 5], legs: -3 }); person(S, 2.6, 6.8, -6.6, { shirt: 0xb8402f, skin: 0x9a6a48, reach: [-0.4, 1.2, 2.4], legs: -3.6 });
     S.put(slab(T.W * 0.9, 1, 0.8, 0.3, 0, 3.4, -L + 0.1), 0x1a1b1c); S.sign(city === 'mumbai' ? 'plate1' : 'plate3', 4.4, 1.1, 0, 4.9, -L + 0.14, { dir: -1 }); S.sign(city === 'mumbai' ? 'plate1' : 'plate3', 3.2, 0.8, 0, 5.1, 12.2, { tilt: -0.3 }); S.put(pipe([[2, 2.2, -6], [3, 2, -10], [3.2, 2.1, -13]], 0.3, 8, 7), 0x77797a, CHROME); S.put(drum(0.4, T.at * 2, 0, T.wheel[0], -T.base / 2, 8), 0x2a2b2c); return S;
@@ -158,7 +159,7 @@ function busShape(T, city, floors) {
   // the door, on the left
   S.put(slab(0.6, 15, 6.4, 0.3, w * 0.985, y0 + 8.4, L - 8.4), 0x10191d, GLASS); for (const z of [L - 11.7, L - 8.4, L - 5.1]) S.put(box(0.5, 15.2, 0.45, w + 0.1, y0 + 8.4, z), 0xb9bdbf, CHROME);
   for (const e of [1, -1]) S.put(slab(T.W * 0.99, 2.2, 1.6, 0.6, 0, y0 + 1.1, e * (L - 0.3)), 0x1d1e20, PLASTIC); S.sign(city === 'mumbai' ? 'plate1' : 'plate3', 6, 1.5, 0, y0 + 1.2, L + 0.55); S.sign(city === 'mumbai' ? 'plate1' : 'plate3', 6, 1.5, 0, y0 + 1.2, -L - 0.55, { dir: -1 });
-  S.both(s => { for (const e of [1, -1]) S.put(arch(T.wheel[0] + 1, 2.2, w - 0.95, T.wheel[0] + 0.6, e * T.base / 2, s), 0x08080a, MATT); }); under(S, T); return S;
+  S.both(s => { for (const e of [1, -1]) S.put(arch(T.wheel[0] + 0.8, 0.5, w - 0.16, T.wheel[0] + 0.6, e * T.base / 2, s), 0x08080a, MATT); }); under(S, T); return S;
 }
 // One wheel with the size 1: scaled for each vehicle
 function wheelShape(far) {
@@ -174,16 +175,27 @@ const COATS = {
   car: [0xe9e9e6, 0xe9e9e6, 0xb9bec2, 0x7d1a1c, 0x24466e, 0x2b2d31, 0x8c8577, 0xc94f20, 0x5c6f72], van: [0xf0eee8, 0xf0eee8, 0x9db7c4, 0x5f6b3a, 0xb9bec2],
 };
 export class Fleet {
-  constructor(parent, traffic, city) {
+  // grime: a photo of rough plaster, for uneven dirt. dust: the colour of the dirt of this town
+  constructor(parent, traffic, city, { grime, dust = [0.3, 0.24, 0.16], dirty = 0.6 } = {}) {
     const map = letters(); this.o = new THREE.Object3D(); this.q = new THREE.Matrix4(); this.sets = [];
     const mat = new THREE.MeshStandardMaterial({ map, envMapIntensity: 1 });
     mat.onBeforeCompile = sh => {
-      sh.vertexShader = 'attribute vec3 tone; attribute vec4 trait; attribute vec3 coat; attribute vec2 mood; varying vec3 vTone; varying vec4 vTrait; varying vec2 vMood;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vTone = mix(tone, tone * coat, trait.x); vTrait = trait; vMood = mood;');
-      sh.fragmentShader = 'varying vec3 vTone; varying vec4 vTrait; varying vec2 vMood;\n' + sh.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb *= vTone;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vTrait.y;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vTrait.z;')
+      sh.vertexShader = 'attribute vec3 tone; attribute vec4 trait; attribute vec3 coat; attribute vec2 mood; varying vec3 vTone; varying vec4 vTrait; varying vec2 vMood; varying vec3 vBody;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBody = position; vTone = mix(tone, tone * coat, trait.x); vTrait = trait; vMood = mood;');
+      sh.uniforms.grime = { value: grime }; sh.uniforms.dust = { value: new THREE.Vector4(...dust, dirty) };
+      sh.fragmentShader = 'varying vec3 vTone, vBody; varying vec4 vTrait; varying vec2 vMood; uniform sampler2D grime; uniform vec4 dust;\n' + sh.fragmentShader.replace('#include <color_fragment>', `diffuseColor.rgb *= vTone;
+          // dust: thick along the bottom, thin higher up, more on some than on others
+          float dG = texture2D(grime, vec2(vBody.z * 0.021 + vMood.y * 7.0, (vBody.y + vBody.x) * 0.027), 3.5).g * 1.65, dL = 1.0 - smoothstep(1.5, 11.0, vBody.y), dK = vTrait.w > 0.5 ? 0.1 : dust.a * (0.35 + vMood.y * 0.8) * clamp(dL * (0.3 + 0.6 * dG) + 0.1 * dG * dG, 0.0, 0.9);
+          diffuseColor.rgb = mix(diffuseColor.rgb, dust.rgb, dK);`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(vTrait.y, 0.9, dK);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vTrait.z * (1.0 - dK);')
+        // lacquer and glass mirror the sky and the houses
+        .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+          float dM = (1.0 - dK) * (vTrait.x > 0.5 ? 0.045 : vTrait.y < 0.08 ? 0.12 : 0.0); material.specularColor = max(material.specularColor, vec3(dM)); material.specularColorBlended = max(material.specularColorBlended, vec3(dM));`)
         .replace('#include <emissivemap_fragment>', 'if (vTrait.w > 1.5) totalEmissiveRadiance += diffuseColor.rgb * 0.22; else if (vTrait.w > 0.5) totalEmissiveRadiance += vec3(1.0, 0.05, 0.03) * (0.12 + vMood.x * 3.2);');
     };
     mat.customProgramCacheKey = () => 'traffic';
     const make = (geo, n) => { const inst = (name, k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * k), k); a.setUsage(THREE.DynamicDrawUsage); geo.setAttribute(name, a); return a; }; const coat = inst('coat', 3), mood = inst('mood', 2), m = new THREE.InstancedMesh(geo, mat, n); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.count = 0; parent.add(m); return { m, coat, mood }; };
+    // the dark under every vehicle, which is also there when it is too far away for a real shadow
+    const soft = canvasTex(64, 128, (g, w, h) => { const p = g.createImageData(w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const a = Math.min(1, Math.min(x, w - 1 - x) / 15), b = Math.min(1, Math.min(y, h - 1 - y) / 17), k = a * a * (3 - 2 * a) * b * b * (3 - 2 * b); p.data[(y * w + x) * 4 + 3] = k * 255; } g.putImageData(p, 0, 0); });
+    this.dark = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x07070a, map: soft, transparent: true, opacity: 0.62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -7 }), traffic.cars.length); this.dark.frustumCulled = false; this.dark.renderOrder = 5; this.dark.count = 0; this.dark.instanceMatrix.setUsage(THREE.DynamicDrawUsage); parent.add(this.dark);
     let wheels = 0;
     for (const kind of Object.keys(VEHICLES)) { const list = traffic.cars.map((c, i) => i).filter(i => traffic.cars[i].kind === kind); if (!list.length) continue; const paints = COATS[kind].map(c => new THREE.Color(c)); if (kind === 'bus' && city !== 'mumbai') paints[0].set(0xb3261e); this.sets.push({ list, paint: list.map(i => paints[Math.floor(traffic.cars[i].paint * paints.length) % paints.length]), ...make(MAKE[kind](VEHICLES[kind], city).done(), list.length) }); wheels += list.length * (kind === 'scooter' ? 2 : kind === 'auto' ? 3 : 4); }
     this.wheels = [false, true].map(far => { const w = make(wheelShape(far), wheels); w.coat.array.fill(1); w.coat.needsUpdate = true; w.m.castShadow = false; return w; });
@@ -191,7 +203,7 @@ export class Fleet {
     for (const s of this.sets) { s.near = 0; s.all = 0; s.m.onBeforeShadow = () => { s.m.count = s.near; }; s.m.onAfterShadow = () => { s.m.count = s.all; }; }
   }
   draw(traffic, camera) {
-    const o = this.o, e = camera.matrixWorld.elements, l = Math.hypot(e[8], e[10]) || 1, fx = -e[8] / l, fz = -e[10] / l, cx = camera.position.x, cz = camera.position.z, tilt = Math.abs(e[9]) > 0.5, wide2 = Math.tan(camera.fov * Math.PI / 360) * camera.aspect * 1.12, w = [0, 0];
+    const o = this.o, e = camera.matrixWorld.elements, l = Math.hypot(e[8], e[10]) || 1, fx = -e[8] / l, fz = -e[10] / l, cx = camera.position.x, cz = camera.position.z, tilt = Math.abs(e[9]) > 0.5, dark = this.dark, wide2 = Math.tan(camera.fov * Math.PI / 360) * camera.aspect * 1.12, w = [0, 0]; let spots = 0;
     for (const s of this.sets) {
       let n = 0; s.near = 0;
       for (const close of [true, false]) {
@@ -199,15 +211,16 @@ export class Fleet {
           const c = traffic.cars[i], T = c.T, dx = c.x - cx, dz = c.z - cz, dd = dx * dx + dz * dz, by = dd < (90 + T.L / 2) ** 2; if (by !== close) return;
           const f = dx * fx + dz * fz; if (!by && !tilt && (f < -T.L || Math.abs(dx * fz - dz * fx) > Math.max(0, f) * wide2 + T.L)) return;
           const bob = c.v > 1 ? Math.sin(c.run * 0.31 + c.seed * 9) * 0.05 + Math.sin(traffic.t * 21 + c.seed * 40) * 0.025 : Math.sin(traffic.t * 34 + c.seed * 40) * 0.035, dive = c.brake && c.v > 1 ? 0.008 : 0;
-          o.rotation.set(dive, c.h, c.kind === 'scooter' ? -c.steer * 0.35 : 0, 'YXZ'); o.position.set(c.x, bob, c.z); o.scale.setScalar(1); o.updateMatrix(); s.m.setMatrixAt(n, o.matrix); s.paint[k].toArray(s.coat.array, n * 3); s.mood.setXY(n, c.brake ? 1 : 0, 0); n++;
-          if (dd > 360000) return;
+          o.rotation.set(dive, c.h, c.kind === 'scooter' ? -c.steer * 0.35 : 0, 'YXZ'); o.position.set(c.x, bob, c.z); o.scale.setScalar(1); o.updateMatrix(); s.m.setMatrixAt(n, o.matrix); s.paint[k].toArray(s.coat.array, n * 3); s.mood.setXY(n, c.brake ? 1 : 0, c.seed); n++;
+          if (dd > 360000) return; o.rotation.set(0, c.h, 0); o.position.set(c.x, 0.05, c.z); o.scale.set(T.W + (c.kind === 'scooter' ? 0 : 5), 1, T.L + 5); o.updateMatrix(); dark.setMatrixAt(spots++, o.matrix);
           const far = dd > 14400 ? 1 : 0, [r, wide] = T.wheel, put = (side, f2, steer) => { o.position.set(c.x + c.sin * f2 + c.cos * side, r, c.z + c.cos * f2 - c.sin * side); const roll = c.run / r % TAU, turned = side < 0; o.rotation.set(turned ? -roll : roll, c.h + steer + (turned ? Math.PI : 0), 0, 'YXZ'); o.scale.set(wide, r, r); o.updateMatrix(); this.wheels[far].m.setMatrixAt(w[far]++, o.matrix); };
-          for (const e2 of [1, -1]) { if (!T.at || (c.kind === 'auto' && e2 > 0)) put(0, e2 * T.base / 2, e2 > 0 ? c.steer : 0); else for (const a of [1, -1]) put(a * (T.under ? T.at : T.at - 0.35), e2 * T.base / 2, e2 > 0 ? c.steer : 0); }
+          for (const e2 of [1, -1]) { if (!T.at || (c.kind === 'auto' && e2 > 0)) put(0, e2 * T.base / 2, e2 > 0 ? c.steer : 0); else for (const a of [1, -1]) put(a * (c.kind === 'truck' ? T.at : T.W / 2 + 0.36 - wide / 2), e2 * T.base / 2, e2 > 0 ? c.steer : 0); }
         });
         if (close) s.near = n;
       }
       s.all = s.m.count = n; s.m.instanceMatrix.needsUpdate = s.coat.needsUpdate = s.mood.needsUpdate = true;
     }
+    dark.count = spots; dark.instanceMatrix.needsUpdate = true;
     this.wheels.forEach((q, i) => { q.m.count = w[i]; q.m.instanceMatrix.needsUpdate = true; });
   }
 }

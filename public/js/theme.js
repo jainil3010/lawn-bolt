@@ -27,17 +27,15 @@ export const PLACES = {
     sunLight: { color: 0xfff0d8, intensity: 3.4 }, sky: 'mall', brightness: 1, skyLight: 0.4,
     fog: { color: 0xd8cfbf, light: [0.8, 0.76, 0.68], near: 260, far: 2600 }, exposure: 0.78,
   },
-  // The streets have painted skies (streetkit.js). The sun stands high, so the houses cast their shade on the footpaths.
+  // The streets have photo skies, with the sun in the middle of the picture: world.js turns them to match sunDir.
   mumbai: {
-    sunDir: [0.34, 0.82, 0.46],
+    sunDir: [0.36, 0.7, 0.47],
     sunLight: { color: 0xfff0d6, intensity: 8 }, sky: 'coast', brightness: 1.7, skyLight: 1.5,
-    paint: { top: '#3f78b4', mid: '#7fb0d6', low: '#d6e2e2', ground: '#8d8c86', cloud: '255,253,248', sun: '255,240,205' },
     fog: { color: 0xc4d3d8, light: [1.02, 1.12, 1.16], near: 300, far: 3600 }, exposure: 0.74,
   },
   ahmedabad: {
-    sunDir: [-0.42, 0.78, 0.4],
+    sunDir: [-0.44, 0.66, 0.42],
     sunLight: { color: 0xffe2b4, intensity: 8.4 }, sky: 'dust', brightness: 1.7, skyLight: 1.4,
-    paint: { top: '#4c86bd', mid: '#9cc0d6', low: '#eedfc2', ground: '#a3906f', cloud: '255,248,236', sun: '255,222,165' },
     fog: { color: 0xe0cfae, light: [1.3, 1.14, 0.9], near: 260, far: 3000 }, exposure: 0.74,
   },
 };

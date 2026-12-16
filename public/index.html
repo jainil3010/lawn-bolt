@@ -47,7 +47,7 @@
     <div class="pad right" id="pad-right">
       <button data-key="item" id="touch-item" aria-label="Use power-up"></button>
       <button data-key="brake" id="touch-brake" class="brake">BRAKE</button>
-      <button data-key="gas" class="gas">GAS</button>
+      <button data-key="gas" id="touch-gas" class="gas">GAS</button>
     </div>
     <div class="pad mid" id="pad-tilt"></div>
   </div>
@@ -143,6 +143,7 @@
         <div id="quality-note" class="hint"></div>
       </div>
       <div class="field steerpick hidden"></div>
+      <div class="field gaspick hidden"><span>Gas</span><div class="seg"><button type="button" data-gas="1">Automatic</button><button type="button" data-gas="0">I press GAS</button></div><p class="hint"></p></div>
       <div class="field vols"><span>Sound</span>
         <label>Engines<input type="range" min="0" max="100" data-vol="engines"></label>
         <label>Effects<input type="range" min="0" max="100" data-vol="effects"></label>

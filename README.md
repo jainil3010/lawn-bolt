@@ -93,12 +93,18 @@ you are a 40 cm toy among real-size vehicles. Each town is about 110 to 120 metr
 | | Steer | Accelerate | Brake / reverse | Use power-up | Put car back on track |
 |---|---|---|---|---|---|
 | PC | Left / Right or A / D | Up or W | Down, S or Space | Shift, E or Enter | R |
-| Phone, buttons | Left pad buttons | GAS | BRAKE | Round button | - |
-| Phone, tilt | Turn the phone like a wheel | GAS | BRAKE | Round button | - |
+| Phone, buttons | Left pad buttons | By itself | BRAKE | Round button | - |
+| Phone, tilt | Turn the phone like a wheel | By itself | BRAKE | Round button | - |
+
+### Automatic gas on phones
+
+On a phone the car drives by itself, so two thumbs only have to steer, brake and fire. Hold BRAKE to slow down and keep holding to go back.
+In Settings, **Gas: I press GAS** brings the GAS button back (Real driving needs it to swing the tail out with GAS and BRAKE together).
+Slide a thumb from GAS or BRAKE onto the round button to use a power-up without letting go of the pedal.
 
 ### Steer by tilting the phone
 
-With **Steering: Tilt the phone** there are only three buttons left on the screen: GAS, BRAKE and the power-up.
+With **Steering: Tilt the phone** there are only two buttons left on the screen: BRAKE for the left thumb and the power-up for the right.
 Choose it on the first screen or in Settings.
 
 Phones only hand out their motion sensor to a **secure** page (https), and the Wi-Fi address is not one. So on the PC, in the lobby,
@@ -218,6 +224,7 @@ public/js/vehicles.js   what the taxis, autos, buses, trucks and scooters look l
 public/js/city.js       what both towns look like (streetkit.js has the houses, shops, stalls and the sky)
 public/js/wear.js       photo walls and roads, stains and dust, and the one-time sun shadow over a whole town
 public/js/tilt.js       steering by tilting the phone
+public/js/autogas.js    automatic gas for phones
 tunnel.js               opens and closes the secure phone link
 public/js/tyres.js      the four tyres and springs of Real driving
 public/js/physics.js    car handling, jumps, flips and hit effects
@@ -251,6 +258,7 @@ node tools/nettest.js    three players on slow connections use the power-ups on 
 node tools/jumptest.js   checks that every car can clear every gap, and what happens when it does not
 node tools/realtest.js   checks Real driving with every car on every track
 node tools/floortest.js  checks the mall and both towns: laps, walls, people, traffic, power-ups (`MAP=5` for one map)
+node tools/gastest.js    drives every car on every map with automatic gas (takes a few minutes)
 node tools/tilttest.js   checks the sums behind tilt steering
 node tools/wrongway.js   checks the wrong-way countdown with every car on every track
 node tools/soundtest.js  checks every sound: level, clipping, loops that close cleanly

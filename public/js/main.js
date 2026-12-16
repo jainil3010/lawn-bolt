@@ -21,6 +21,7 @@ import { createCar, updateCar, warmCar } from './car.js';
 import { Skids } from './skids.js';
 import { Input } from './input.js';
 import { Tilt, REACH } from './tilt.js';
+import { autoGas } from './autogas.js';
 import { Net } from './net.js';
 import { GameAudio } from './audio.js';
 import { Particles } from './fx.js';
@@ -263,6 +264,8 @@ const WHY = {
 };
 G.tilt = store.get('lb_tilt', '0') === '1'; tilt.reach = REACH[store.get('lb_reach', 'normal')] || REACH.normal;
 let tiltNote = '';
+G.autoGas = store.get('lb_gas', '1') === '1';       // the car drives by itself; only on phones
+document.querySelector('.gaspick').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { G.autoGas = b.dataset.gas === '1'; store.set('lb_gas', b.dataset.gas); paintSteer(); } });
 for (const box of document.querySelectorAll('.steerpick')) {
   box.innerHTML = `<span>Steering</span><div class="seg"><button type="button" data-tilt="0">Buttons</button><button type="button" data-tilt="1">Tilt the phone</button></div>
     <div class="tiltmore"><div class="seg reach"><button type="button" data-reach="gentle">Gentle</button><button type="button" data-reach="normal">Normal</button><button type="button" data-reach="quick">Quick</button></div><button type="button" class="btn small ghost centre">Hold it straight, then tap here</button></div><p class="hint"></p>`;
@@ -292,9 +295,13 @@ function paintSteer() {
     box.querySelector('.hint').textContent = tiltNote || (on ? box.closest('#menu') ? 'Turn the phone like a steering wheel. More in Settings.' : 'Turn the phone like a steering wheel.' : '');
   }
   $('touch').classList.toggle('tilt', on); document.body.classList.toggle('tilt', on);
-  const [item, brake] = ['touch-item', 'touch-brake'].map($), home = on ? $('pad-tilt') : $('pad-right');
-  if (item.parentNode !== home) { if (on) home.append(brake, item); else home.prepend(item, brake); }
-  if (G.touch) $('controls-hint').textContent = on ? 'Phone: turn it like a steering wheel. GAS on the right, BRAKE on the left, and the round button uses your power-up.' : 'Phone: steer with the left buttons, GAS and BRAKE on the right, and the round button uses your power-up. Hold your phone sideways.';
+  const auto = G.autoGas, gp = document.querySelector('.gaspick'); $('touch').classList.toggle('auto', auto);
+  show(gp, G.touch); for (const b of gp.querySelectorAll('button')) b.classList.toggle('on', (b.dataset.gas === '1') === auto);
+  gp.querySelector('.hint').textContent = auto ? 'The car drives by itself. Hold BRAKE to slow down, keep holding to go back.' : 'Slide your thumb from GAS or BRAKE onto the round button to use a power-up without letting go.';
+  // tilt: BRAKE under the left thumb. The power-up goes right when the gas is automatic, else left, next to BRAKE
+  const [item, brake, gas] = ['touch-item', 'touch-brake', 'touch-gas'].map($), L = $('pad-tilt'), R = $('pad-right'), place = `${on}${auto}`;
+  if (G.padPlace !== place) { G.padPlace = place; if (on) { L.append(brake); if (auto) R.prepend(item); else L.append(item); } else R.append(item, brake, gas); }
+  if (G.touch) $('controls-hint').textContent = auto ? (on ? 'Phone: the car drives by itself. Turn the phone to steer, BRAKE on the left, power-up on the right.' : 'Phone: the car drives by itself. Steer with the left buttons, BRAKE and the round power-up button on the right. Hold your phone sideways.') : on ? 'Phone: turn it like a steering wheel. GAS on the right, BRAKE on the left, and the round button uses your power-up.' : 'Phone: steer with the left buttons, GAS and BRAKE on the right, and the round button uses your power-up. Hold your phone sideways.';
 }
 
 let joining = false;
@@ -602,6 +609,7 @@ function startCountdown(m) {
 
 function go() {
   G.state = 'racing'; tilt.centre();
+  if (G.touch && G.autoGas && !input.byKeys && me.inRace && !store.get('lb_gastip', '')) { store.set('lb_gastip', '1'); toast('The car drives by itself. Hold BRAKE to slow down'); }
   G.goAt = performance.now(); G.lapStart = G.goAt;
   world.setStartLights(5, 0x40ff80);
   setTimeout(() => { if (G.state !== 'countdown') world.setStartLights(0, 0); }, 2500);
@@ -904,6 +912,7 @@ function stepLocal(now) {
   let inp = NO_INPUT;
   if (G.state === 'racing') {
     inp = G.auto ? pilot(sim, 0.8, G.autoLane || 0) : input.get();
+    if (!G.auto && G.touch && G.autoGas && !input.byKeys) inp.throttle = autoGas(inp, sim);
   } else if (G.state === 'finished' || (G.state === 'results' && me.inRace)) {
     inp = pilot(sim, 0.5);      // cool-down lap
     if (sim.vf > 16 && !inp.jump) inp.throttle = 0;

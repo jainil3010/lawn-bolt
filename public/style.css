@@ -216,11 +216,15 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 #touch .pad.mid { left: calc(18px + var(--sl)); align-items: flex-end; display: none; }
 #touch.tilt .pad.left { display: none; } #touch.tilt .pad.mid { display: flex; }
 #touch.tilt button.gas { width: min(32vh, 136px); }
+/* automatic gas: no GAS button, so the others can be big. With tilt it is one button for each thumb */
+#touch.auto button.gas { display: none; }
+#touch.auto button.brake, #touch.auto #touch-item { width: min(30vh, 128px); height: min(30vh, 128px); }
+#touch.auto.tilt button.brake, #touch.auto.tilt #touch-item { width: min(38vh, 156px); height: min(38vh, 156px); }
 #level { display: none; position: relative; width: 120px; height: 5px; margin: 5px auto 0; border-radius: 3px; background: rgba(255, 255, 255, 0.28); }
 #level::after { content: ''; position: absolute; left: 50%; top: -2px; width: 1px; height: 9px; background: rgba(255, 255, 255, 0.7); }
 #level i { position: absolute; left: 50%; top: -3px; width: 11px; height: 11px; margin-left: -5.5px; border-radius: 50%; background: var(--accent); }
 body.tilt #level { display: block; }
-.steerpick .seg { grid-template-columns: 1fr 1fr; } .steerpick .seg.reach { grid-template-columns: repeat(3, 1fr); margin-top: 6px; } .steerpick .seg button { height: 34px; font-size: 13px; } .steerpick .hint { margin: 6px 0 0; } .steerpick .btn { margin-top: 6px; width: 100%; }
+.steerpick .seg, .gaspick .seg { grid-template-columns: 1fr 1fr; } .gaspick .seg button { height: 34px; font-size: 13px; } .gaspick .hint { margin: 6px 0 0; } .steerpick .seg.reach { grid-template-columns: repeat(3, 1fr); margin-top: 6px; } .steerpick .seg button { height: 34px; font-size: 13px; } .steerpick .hint { margin: 6px 0 0; } .steerpick .btn { margin-top: 6px; width: 100%; }
 #btn-link { margin-top: 6px; } #link-note { margin: 6px 0 0; font-size: 11px; }
 body.touch #item { display: none; }
 body.touch #incoming { bottom: auto; top: calc(116px + var(--st)); }      /* clear of the buttons and the short messages */

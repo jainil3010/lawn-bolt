@@ -1,0 +1,15 @@
+# Render reads this file to set up the game: one always-on web service on the free plan.
+# On render.com: New > Blueprint, pick this repository, then Apply.
+services:
+  - type: web
+    name: lawn-bolt
+    runtime: node
+    plan: free
+    region: singapore          # the closest Render region to India
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /
+    autoDeploy: true           # every push to the main branch goes live by itself
+    envVars:
+      - key: NODE_VERSION
+        value: "24"

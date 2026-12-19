@@ -152,6 +152,20 @@ There are 18. You hold one at a time. Cars near the back get more speed and atta
 
 After being hit you cannot be hit again for 2.5 seconds.
 
+## Always online (Render)
+
+The game can live on [Render](https://render.com), so it works while this PC is off. `render.yaml` holds the settings.
+
+1. Put this folder in a GitHub repository.
+2. On render.com: **New > Blueprint**, connect GitHub, pick the repository and press **Apply**.
+3. After a few minutes the game is at an address like `https://lawn-bolt.onrender.com`. It is https, so tilt steering works on phones
+   straight away, without the phone link.
+
+- Every push to GitHub goes live by itself a few minutes later. Races going on at that moment are stopped.
+- The free plan sleeps after about 15 minutes without visitors. The first visit after that waits about a minute.
+- The free plan has a small share of one processor: one or two races at a time run well, many at once will not.
+- Anyone with the address can play.
+
 ## Play over the internet
 
 For friends who are **not** on your Wi-Fi, start the game this way instead:
